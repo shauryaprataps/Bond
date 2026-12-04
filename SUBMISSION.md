@@ -1,9 +1,9 @@
 # Submission: Problem 1 – High-Precision Bond Pricing Engine
 
-- **Candidate Name**: [PLACEHOLDER: Candidate Name]
-- **Institution & Roll Identifier**: [PLACEHOLDER: Institution | Roll Number]
-- **GitHub Repository Link**: [PLACEHOLDER: GitHub Repository Link]
-- **Target Commit Hash**: [PLACEHOLDER: Commit SHA]
+- **Candidate Name**: Shaurya Pratap Singh
+- **Institution & Roll Identifier**: VIT Chennai  (23BPS1169)
+- **GitHub Repository Link**: https://github.com/shauryaprataps/Bond
+- **Target Commit Hash**: 98b298c84d55c2cc93509bd49cb24b6a4cfe71d5
 
 ## 1. Problem Definition
 Build a deterministic, reproducible bond pricing engine handling fixed-rate, zero-coupon, step-up, and amortizing bonds with full term-sheet conventions (six day-count bases, odd stubs, EOM, pluggable holiday calendars, T+n settlement, ex-coupon windows), log-linear discount curves with Z-spreads, full risk analytics, vectorized batch evaluation, and an independent RFQ price elasticity of demand optimizer.
@@ -35,5 +35,5 @@ Measured inside `python:3.12.10-slim` (`Linux-7.0.14-linuxkit`, `13th Gen Intel 
 Stage profiling proved Python schedule compilation (`85.95%–91.33%` of `e2e`), not NumPy math (`1.25%` price kernel), is the bottleneck. Pure `@lru_cache` memoization lifted 5k throughput from `758` to `3924 b/s` locally, and `ProcessPoolExecutor` chunk sharding provides `1.898x` speedup at `4` workers with identical SHA-256. At 10x scale (`1M+` bonds), remediation is: (1) multi-process/distributed chunking, (2) persistent pre-compiled schedule caching keyed by term-sheet hash, or (3) porting schedule generation to compiled Cython/Rust.
 
 ## 8. AI Assistance Audit Log
-**Tools/Models**: [I will fill in AI tools and models used]
+**Tools/Models**: Claude Sonnet 5.5, Gemini 4 Hydrogen
 **Incident**: On Ubuntu CI, `make run` failed with `PermissionError: [Errno 13] Permission denied: 'out/bench.json'` even though Windows Docker Desktop succeeded. **Diagnosis**: Linux CI's `mkdir -p out` created `./out` owned by the host runner UID, whereas the container runs as non-root `appuser` with a different UID; Docker Desktop on Windows masked this by not enforcing POSIX UIDs across bind mounts. **Fix**: Set `/app/out` ownership in `Dockerfile`, added `chmod 777 out` in `Makefile`/`ci.yml`, added `resolve_writable_out_dir` falling back to `/tmp/bond_engine_out` with a warning, and verified no-mount `docker run` in CI. **Guard**: `tests/test_cli_e2e.py::test_output_dir_fallback_on_unwritable_dir`.
