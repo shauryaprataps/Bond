@@ -11,3 +11,5 @@ dist/
 venv/
 DEV_NOTES.md
 .DS_Store
+
+out/
