@@ -1,5 +1,32 @@
 {
+  "batch_summary": {
+    "batch_sha256": "6f11abb50c0cd42ce418d10d5b7a011b239b03ced05497db0e226cf711ef48cf",
+    "elapsed_seconds": "5.897704",
+    "error_count": 0,
+    "portfolio_size": 5000,
+    "success_count": 5000
+  },
+  "elasticity": {
+    "anchor_fair_value": "113.4243088902",
+    "epsilon": "15.0262920153",
+    "expected_profit": "287.8075052636",
+    "expected_quantity": "35.5908901058",
+    "n_distinct_prices": 8,
+    "n_obs": 120,
+    "optimal_markup": "8.0865497999",
+    "optimal_price": "121.5108586902",
+    "q0": "100.175020323",
+    "r_squared": "0.9994691798",
+    "std_error": "0.0318786433"
+  },
   "error_count": 0,
+  "parity_check": {
+    "max_clean_diff": "0.0000000000008810729923425",
+    "max_dirty_diff": "0.0000000000004973799150321",
+    "max_ytm_diff": "0.0000000000004823919041996",
+    "sample_count": 200,
+    "tolerance": "1e-10"
+  },
   "results": [
     {
       "accrued_interest": "1.2081521739",

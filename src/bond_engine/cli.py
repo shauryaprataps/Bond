@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
+from decimal import Decimal
 from pathlib import Path
 from typing import Sequence
 
 from bond_engine.analytics.metrics import price_and_analyze
 from bond_engine.curves.discount_curve import DiscountCurve, load_curve
+from bond_engine.elasticity.demand import (
+    fit_demand_elasticity,
+    generate_synthetic_rfq_data,
+    optimal_dealer_price,
+)
 from bond_engine.errors import BondEngineError
+from bond_engine.io.generator import generate_synthetic_portfolio
 from bond_engine.io.loader import load_raw_bond_records, parse_bond_request
-from bond_engine.io.serializer import canonical_dumps
+from bond_engine.io.serializer import canonical_dumps, sha256_canonical
+from bond_engine.pricing.batch import price_batch
 
 
 def run_price_command(
@@ -73,30 +82,164 @@ def run_price_command(
 
 def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
     """
-    Run bundled sample portfolio pricing, execute smoke tests, and write canonical JSON output.
+    Execute end-to-end demo:
+    1. Reference-price the bundled 20-bond sample portfolio against the sample curve.
+    2. Batch-price a seeded 5,000-bond portfolio via NumPy fast path.
+    3. Verify fast-path vs Decimal reference parity <= 1e-10 on a deterministic 200-bond slice.
+    4. Fit RFQ price elasticity and compute optimal dealer markup around engine fair value.
+    5. Optionally run `pytest -m smoke` and write canonical JSON to `out_path`.
     """
     t0 = time.perf_counter()
     data_dir = Path(__file__).resolve().parent / "data"
     bonds_path = data_dir / "sample_bonds.json"
     curve_path = data_dir / "sample_curve.json"
 
-    ok_count, err_count = run_price_command(bonds_path, curve_path, out_path)
-    print(f"[demo] Priced sample portfolio: {ok_count} ok, {err_count} errors -> {out_path}")
+    curve = load_curve(curve_path)
+    sample_raw = load_raw_bond_records(bonds_path)
 
-    smoke_rc = 0
+    sample_results: list[dict[str, object]] = []
+    sample_fair_values: list[float] = []
+    sample_ok = 0
+    sample_err = 0
+
+    for idx, raw in enumerate(sample_raw):
+        bond_id = str(raw.get("bond_id", f"ROW-{idx}"))
+        try:
+            req = parse_bond_request(raw)
+            res = price_and_analyze(
+                req.bond,
+                quote_type=req.quote_type,
+                quote_value=req.quote_value,
+                trade_date=req.trade_date,
+                settlement_date=req.settlement_date,
+                curve=curve,
+            )
+            row_out = res.to_quantized_dict()
+            row_out["status"] = "ok"
+            sample_results.append(row_out)
+            sample_fair_values.append(float(res.clean_price))
+            sample_ok += 1
+        except BondEngineError as exc:
+            sample_results.append(
+                {
+                    "bond_id": bond_id,
+                    "error_type": type(exc).__name__,
+                    "message": str(exc),
+                    "status": "error",
+                }
+            )
+            sample_err += 1
+
+    print(f"[demo] Sample portfolio (reference): {sample_ok} ok, {sample_err} errors")
+
+    # 5,000-bond seeded batch run (configurable via DEMO_PORTFOLIO_SIZE)
+    batch_size = int(os.environ.get("DEMO_PORTFOLIO_SIZE", "5000"))
+    synth_records = generate_synthetic_portfolio(batch_size, seed=42, as_of_date=curve.as_of_date)
+    t_batch0 = time.perf_counter()
+    batch_results = price_batch(synth_records, curve=curve)
+    batch_elapsed = time.perf_counter() - t_batch0
+
+    batch_ok = sum(1 for r in batch_results if r.status == "ok")
+    batch_err = len(batch_results) - batch_ok
+    batch_quantized = [r.to_quantized_dict() for r in batch_results]
+    batch_sha256 = sha256_canonical(batch_quantized)
+    throughput = len(batch_results) / batch_elapsed if batch_elapsed > 0 else 0.0
+    print(
+        f"[demo] Batch fast path: {batch_ok}/{len(batch_results)} ok in {batch_elapsed:.3f}s "
+        f"({throughput:,.0f} bonds/s)"
+    )
+
+    # 200-bond deterministic parity check against Decimal reference path
+    parity_slice_n = min(200, len(synth_records))
+    max_clean_diff = 0.0
+    max_dirty_diff = 0.0
+    max_ytm_diff = 0.0
+    for idx in range(parity_slice_n):
+        req = parse_bond_request(synth_records[idx])
+        ref = price_and_analyze(
+            req.bond,
+            quote_type=req.quote_type,
+            quote_value=req.quote_value,
+            trade_date=req.trade_date,
+            settlement_date=req.settlement_date,
+            curve=curve,
+        )
+        fast = batch_results[idx]
+        assert fast.status == "ok" and fast.clean_price is not None and fast.dirty_price is not None and fast.ytm is not None
+        max_clean_diff = max(max_clean_diff, abs(fast.clean_price - float(ref.clean_price)))
+        max_dirty_diff = max(max_dirty_diff, abs(fast.dirty_price - float(ref.dirty_price)))
+        max_ytm_diff = max(max_ytm_diff, abs(fast.ytm - float(ref.ytm)))
+
+    if max(max_clean_diff, max_dirty_diff, max_ytm_diff) > 1e-10:
+        print(
+            f"[demo] Parity check FAILED: clean={max_clean_diff:.3e}, "
+            f"dirty={max_dirty_diff:.3e}, ytm={max_ytm_diff:.3e}"
+        )
+        return 1
+    print(
+        f"[demo] Parity check PASSED ({parity_slice_n} bonds): "
+        f"max |fast-ref| clean={max_clean_diff:.2e}, dirty={max_dirty_diff:.2e}, ytm={max_ytm_diff:.2e}"
+    )
+
+    # Elasticity fit and optimal dealer markup around engine fair value
+    rfq_obs = generate_synthetic_rfq_data(sample_fair_values, true_epsilon=15.0, true_q0=100.0, seed=42, n_obs=120)
+    fit = fit_demand_elasticity(rfq_obs)
+    anchor_fv = sample_fair_values[0]
+    opt = optimal_dealer_price(fit, anchor_fv)
+    print(
+        f"[demo] Elasticity fit: eps={fit.epsilon:.4f} (SE={fit.std_error:.4f}, R2={fit.r_squared:.4f}) | "
+        f"fair={anchor_fv:.4f}, P*={opt.optimal_price:.4f} (+{opt.optimal_markup:.4f})"
+    )
+
+    demo_payload = {
+        "batch_summary": {
+            "batch_sha256": batch_sha256,
+            "elapsed_seconds": Decimal(f"{batch_elapsed:.6f}"),
+            "error_count": batch_err,
+            "portfolio_size": len(batch_results),
+            "success_count": batch_ok,
+        },
+        "elasticity": {
+            "anchor_fair_value": Decimal(f"{opt.fair_value:.10f}"),
+            "epsilon": Decimal(f"{fit.epsilon:.10f}"),
+            "expected_profit": Decimal(f"{opt.expected_profit:.10f}"),
+            "expected_quantity": Decimal(f"{opt.expected_quantity:.10f}"),
+            "n_distinct_prices": fit.n_distinct_prices,
+            "n_obs": fit.n_obs,
+            "optimal_markup": Decimal(f"{opt.optimal_markup:.10f}"),
+            "optimal_price": Decimal(f"{opt.optimal_price:.10f}"),
+            "q0": Decimal(f"{fit.q0:.10f}"),
+            "r_squared": Decimal(f"{fit.r_squared:.10f}"),
+            "std_error": Decimal(f"{fit.std_error:.10f}"),
+        },
+        "error_count": sample_err,
+        "parity_check": {
+            "max_clean_diff": Decimal(f"{max_clean_diff:.12e}"),
+            "max_dirty_diff": Decimal(f"{max_dirty_diff:.12e}"),
+            "max_ytm_diff": Decimal(f"{max_ytm_diff:.12e}"),
+            "sample_count": parity_slice_n,
+            "tolerance": "1e-10",
+        },
+        "results": sample_results,
+        "success_count": sample_ok,
+        "total_count": len(sample_raw),
+    }
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(canonical_dumps(demo_payload, pretty=True), encoding="utf-8")
+
     if run_smoke:
         proc = subprocess.run(
             [sys.executable, "-m", "pytest", "-m", "smoke", "-q"],
             check=False,
         )
-        smoke_rc = proc.returncode
-        if smoke_rc != 0:
-            print(f"[demo] Smoke tests FAILED (exit code {smoke_rc})")
-            return smoke_rc
+        if proc.returncode != 0:
+            print(f"[demo] Smoke tests FAILED (exit code {proc.returncode})")
+            return proc.returncode
         print("[demo] Smoke tests PASSED")
 
     elapsed = time.perf_counter() - t0
-    print(f"[demo] Completed in {elapsed:.2f}s")
+    print(f"[demo] Completed in {elapsed:.2f}s -> {out_path}")
     return 0
 
 
@@ -109,7 +252,7 @@ def build_parser() -> argparse.ArgumentParser:
     price_parser.add_argument("--curve", required=False, type=Path, default=None, help="Optional discount curve JSON/CSV")
     price_parser.add_argument("--out", required=True, type=Path, help="Output JSON file")
 
-    demo_parser = subparsers.add_parser("demo", help="Price bundled sample portfolio and run smoke tests")
+    demo_parser = subparsers.add_parser("demo", help="Price sample + 5k batch, check parity, run elasticity & smoke tests")
     demo_parser.add_argument("--out", required=False, type=Path, default=Path("out/results.json"), help="Output JSON file")
     demo_parser.add_argument("--skip-smoke", action="store_true", help="Skip smoke test run")
 

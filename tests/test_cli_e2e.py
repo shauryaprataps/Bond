@@ -65,10 +65,15 @@ def test_cli_reports_per_bond_typed_errors_without_aborting(tmp_path: Path) -> N
     assert by_id["OK-2"]["status"] == "ok"
 
 
-def test_cli_demo_skip_smoke_writes_results(tmp_path: Path) -> None:
+def test_cli_demo_skip_smoke_writes_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_PORTFOLIO_SIZE", "300")
     out_file = tmp_path / "demo_results.json"
     assert main(["demo", "--out", str(out_file), "--skip-smoke"]) == 0
     payload = json.loads(out_file.read_text(encoding="utf-8"))
     assert payload["total_count"] == 20
     assert payload["success_count"] == 20
     assert payload["error_count"] == 0
+    assert payload["batch_summary"]["portfolio_size"] == 300
+    assert payload["batch_summary"]["success_count"] == 300
+    assert float(payload["parity_check"]["max_clean_diff"]) <= 1e-10
+    assert float(payload["elasticity"]["epsilon"]) > 1.0
