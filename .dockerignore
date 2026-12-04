@@ -1,0 +1,14 @@
+.venv/
+venv/
+.git/
+.github/
+out/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+*.egg-info/
+.eggs/
+build/
+dist/
+DEV_NOTES.md
