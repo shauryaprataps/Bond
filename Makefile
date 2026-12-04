@@ -19,4 +19,5 @@ bench:
 	docker run --rm -e BENCH_N=$(BENCH_N) -v "$(CURDIR)/out:/app/out" $(IMAGE_NAME) python -m bond_engine bench
 
 dashboard:
-	@echo "not built yet"
+	mkdir -p "$(CURDIR)/out"
+	docker run --rm -p 8000:8000 -v "$(CURDIR)/out:/app/out" $(IMAGE_NAME) python -m bond_engine dashboard --host 0.0.0.0 --port 8000

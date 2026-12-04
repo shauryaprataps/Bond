@@ -28,7 +28,7 @@ def _is_last_day_of_feb(d: date) -> bool:
     return d.month == 2 and is_end_of_month(d)
 
 
-@lru_cache(maxsize=131072)
+@lru_cache(maxsize=65536)
 def add_months(d: date, months: int, eom: bool = False) -> date:
     """
     Shift `d` by `months` (positive or negative).
@@ -183,7 +183,7 @@ def _act_act_icma(
     return total
 
 
-@lru_cache(maxsize=131072)
+@lru_cache(maxsize=65536)
 def _day_count_fraction_cached(
     start: date,
     end: date,

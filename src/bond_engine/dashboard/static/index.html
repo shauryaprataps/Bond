@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bond Pricing Engine — Analytics &amp; Benchmark Console</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #eef2f7;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --accent: #0f5bd8;
+      --accent-soft: #dbeafe;
+      --ok: #0f766e;
+      --ok-bg: #ccfbf1;
+      --err: #b91c1c;
+      --err-bg: #fee2e2;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0b1120;
+        --surface: #111827;
+        --surface-alt: #1e293b;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #334155;
+        --accent: #60a5fa;
+        --accent-soft: #1e3a5f;
+        --ok: #34d399;
+        --ok-bg: #064e3b;
+        --err: #fca5a5;
+        --err-bg: #7f1d1d;
+        --warn: #fbbf24;
+        --warn-bg: #78350f;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #60a5fa;
+      --accent-soft: #1e3a5f;
+      --ok: #34d399;
+      --ok-bg: #064e3b;
+      --err: #fca5a5;
+      --err-bg: #7f1d1d;
+      --warn: #fbbf24;
+      --warn-bg: #78350f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 1.15rem; margin: 0; font-weight: 700; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.err { background: var(--err-bg); color: var(--err); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 10px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1rem; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .kpi {
+      background: var(--surface-alt);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .kpi .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi .val { font-family: var(--mono); font-size: 1.05rem; font-weight: 700; margin-top: 2px; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+    }
+    label { display: flex; flex-direction: column; font-size: 0.78rem; color: var(--muted); gap: 4px; font-weight: 600; }
+    input, select, textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 0.85rem;
+      font-family: inherit;
+    }
+    textarea { font-family: var(--mono); min-height: 120px; width: 100%; }
+    button.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 16px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    button.secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.82rem;
+    }
+    .alert {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      font-size: 0.88rem;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert.err { background: var(--err-bg); color: var(--err); border: 1px solid var(--err); }
+    .alert.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; background: var(--surface-alt); }
+    td.num { font-family: var(--mono); text-align: right; }
+    .scroll-table { max-height: 360px; overflow: auto; }
+    svg.chart { width: 100%; height: 280px; display: block; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+    .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 0.83rem; }
+    .bar-label { width: 155px; font-weight: 600; }
+    .bar-track { flex: 1; height: 18px; background: var(--surface-alt); border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); }
+    .bar-val { width: 140px; text-align: right; font-family: var(--mono); font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>High-Precision Bond Pricing Engine</h1>
+    <span id="mode-badge" class="badge">Live API</span>
+  </div>
+  <div style="display:flex; gap:8px; align-items:center;">
+    <button id="theme-toggle" class="secondary" type="button">Toggle Theme</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tab-bar">
+  <button class="tab-btn active" data-tab="pricer">1. Pricer</button>
+  <button class="tab-btn" data-tab="price-yield">2. Price-Yield</button>
+  <button class="tab-btn" data-tab="curve">3. Curve</button>
+  <button class="tab-btn" data-tab="portfolio">4. Portfolio</button>
+  <button class="tab-btn" data-tab="elasticity">5. Elasticity</button>
+  <button class="tab-btn" data-tab="benchmarks">6. Benchmarks</button>
+  <button class="tab-btn" data-tab="invariants">7. Invariants</button>
+</nav>
+
+<main>
+  <div id="global-banner" class="alert warn"></div>
+
+  <!-- Tab 1: Pricer -->
+  <section id="tab-pricer" class="panel active">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h2 style="margin:0;">Bond Term Sheet &amp; Quote</h2>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <select id="sample-preset"></select>
+          <button id="load-preset-btn" class="secondary" type="button">Load Sample</button>
+        </div>
+      </div>
+      <div id="pricer-error" class="alert err"></div>
+      <form id="pricer-form">
+        <div class="form-grid">
+          <label>Bond ID<input name="bond_id" value="UST-CUSTOM-01" required></label>
+          <label>Instrument Type
+            <select name="instrument_type">
+              <option value="FIXED">FIXED</option>
+              <option value="ZERO_COUPON">ZERO_COUPON</option>
+            </select>
+          </label>
+          <label>Face Value<input name="face_value" value="100" required></label>
+          <label>Coupon Rate (decimal)<input name="coupon_rate" value="0.0575" required></label>
+          <label>Frequency
+            <select name="frequency">
+              <option value="SEMI_ANNUAL" selected>SEMI_ANNUAL</option>
+              <option value="ANNUAL">ANNUAL</option>
+              <option value="QUARTERLY">QUARTERLY</option>
+              <option value="MONTHLY">MONTHLY</option>
+              <option value="ZERO">ZERO</option>
+            </select>
+          </label>
+          <label>Day Count
+            <select name="day_count">
+              <option value="30/360_US" selected>30/360_US</option>
+              <option value="30E/360">30E/360</option>
+              <option value="ACT/360">ACT/360</option>
+              <option value="ACT/365F">ACT/365F</option>
+              <option value="ACT/ACT_ISDA">ACT/ACT_ISDA</option>
+              <option value="ACT/ACT_ICMA">ACT/ACT_ICMA</option>
+            </select>
+          </label>
+          <label>Business Day Conv
+            <select name="bdc">
+              <option value="MODIFIED_FOLLOWING" selected>MODIFIED_FOLLOWING</option>
+              <option value="FOLLOWING">FOLLOWING</option>
+              <option value="PRECEDING">PRECEDING</option>
+              <option value="UNADJUSTED">UNADJUSTED</option>
+            </select>
+          </label>
+          <label>Calendar
+            <select name="calendar">
+              <option value="WEEKEND_ONLY" selected>WEEKEND_ONLY</option>
+              <option value="TARGET">TARGET</option>
+            </select>
+          </label>
+          <label>Issue Date<input type="date" name="issue_date" value="2024-11-15" required></label>
+          <label>Maturity Date<input type="date" name="maturity_date" value="2034-11-15" required></label>
+          <label>First Coupon (optional)<input type="date" name="first_coupon_date"></label>
+          <label>Last Coupon (optional)<input type="date" name="last_coupon_date"></label>
+          <label>Trade Date<input type="date" name="trade_date" value="2025-02-13"></label>
+          <label>Settlement Lag (T+n)<input type="number" name="settlement_lag" value="2" min="0"></label>
+          <label>Ex-Coupon Days<input type="number" name="ex_coupon_days" value="0" min="0"></label>
+          <label>EOM Rule
+            <select name="eom">
+              <option value="false" selected>false</option>
+              <option value="true">true</option>
+            </select>
+          </label>
+          <label>Quote Type
+            <select name="quote_type">
+              <option value="YIELD" selected>YIELD</option>
+              <option value="CLEAN_PRICE">CLEAN_PRICE</option>
+              <option value="DIRTY_PRICE">DIRTY_PRICE</option>
+              <option value="CURVE_SPREAD">CURVE_SPREAD</option>
+            </select>
+          </label>
+          <label>Quote Value<input name="quote_value" value="0.0525" required></label>
+        </div>
+        <div style="margin-top:12px;">
+          <button class="primary" type="submit">Price &amp; Analyze</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Pricing &amp; Risk Analytics</h2>
+      <div id="pricer-kpis" class="kpi-grid"></div>
+    </div>
+
+    <div class="card">
+      <h2>Cash-Flow Schedule</h2>
+      <div class="scroll-table">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Accrual Start</th><th>Accrual End</th><th>Payment Date</th>
+              <th class="num">Principal Out</th><th class="num">Coupon</th><th class="num">Principal</th><th class="num">Total CF</th>
+            </tr>
+          </thead>
+          <tbody id="cf-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 2: Price-Yield -->
+  <section id="tab-price-yield" class="panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h2 style="margin:0;">Price-Yield Curve vs Duration Tangent (Convexity)</h2>
+        <div style="display:flex; gap:8px;">
+          <select id="py-bond-select"></select>
+          <button id="py-refresh-btn" class="secondary" type="button">Plot Sample Bond</button>
+        </div>
+      </div>
+      <div id="py-error" class="alert err"></div>
+      <svg id="py-svg" class="chart" viewBox="0 0 800 280"></svg>
+      <div id="py-meta" style="margin-top:8px; font-size:0.83rem; color:var(--muted);"></div>
+    </div>
+  </section>
+
+  <!-- Tab 3: Curve -->
+  <section id="tab-curve" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Discount Factors DF(t)</h2>
+        <svg id="curve-df-svg" class="chart" viewBox="0 0 480 260"></svg>
+      </div>
+      <div class="card">
+        <h2>Continuous Zero Rates r(t)</h2>
+        <svg id="curve-zr-svg" class="chart" viewBox="0 0 480 260"></svg>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Curve Nodes</h2>
+      <div class="scroll-table">
+        <table>
+          <thead><tr><th>Node Date</th><th class="num">Discount Factor</th><th class="num">Zero Rate (%)</th></tr></thead>
+          <tbody id="curve-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 4: Portfolio -->
+  <section id="tab-portfolio" class="panel">
+    <div class="card">
+      <h2>Batch Portfolio Upload (JSON or CSV)</h2>
+      <div id="port-error" class="alert err"></div>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+        <input id="port-file" type="file" accept=".json,.csv">
+        <button id="port-run-btn" class="primary" type="button">Run Batch Portfolio</button>
+        <button id="port-load-sample-btn" class="secondary" type="button">Load Bundled Sample + 1 Bad Row</button>
+      </div>
+      <textarea id="port-input" placeholder='Paste JSON {"bonds":[...]} or CSV rows...'></textarea>
+      <div id="port-kpis" class="kpi-grid" style="margin-top:12px;"></div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Priced Bonds</h2>
+        <div class="scroll-table">
+          <table>
+            <thead><tr><th>Bond ID</th><th class="num">Clean</th><th class="num">Dirty</th><th class="num">YTM</th><th class="num">ModDur</th></tr></thead>
+            <tbody id="port-ok-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Per-Bond Typed Errors</h2>
+        <div class="scroll-table">
+          <table>
+            <thead><tr><th>Bond ID</th><th>Error Type</th><th>Message</th></tr></thead>
+            <tbody id="port-err-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 5: Elasticity -->
+  <section id="tab-elasticity" class="panel">
+    <div class="card">
+      <h2>RFQ Price Elasticity of Demand (Log-Log OLS &amp; Optimal Markup)</h2>
+      <div id="el-error" class="alert err"></div>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+        <label style="flex-direction:row; align-items:center; gap:6px;">
+          Target Synthetic Epsilon
+          <input id="el-eps-input" type="number" step="0.5" value="15.0" style="width:90px;">
+        </label>
+        <button id="el-run-btn" class="primary" type="button">Fit &amp; Optimize</button>
+      </div>
+      <div id="el-kpis" class="kpi-grid" style="margin-bottom:12px;"></div>
+      <svg id="el-svg" class="chart" viewBox="0 0 800 280"></svg>
+    </div>
+  </section>
+
+  <!-- Tab 6: Benchmarks -->
+  <section id="tab-benchmarks" class="panel">
+    <div class="card">
+      <h2>Environment Banner</h2>
+      <div id="bench-env" class="kpi-grid"></div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Stage Breakdown</h2>
+        <div id="bench-stages"></div>
+      </div>
+      <div class="card">
+        <h2>Scalar Latency Percentiles &amp; 1k Parity</h2>
+        <div id="bench-scalar" class="kpi-grid"></div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Batch Scaling (Amortized Cost Clearly Labeled)</h2>
+        <table>
+          <thead><tr><th class="num">Batch Size</th><th class="num">Call p50 (ms)</th><th class="num">Throughput (b/s)</th><th class="num">Amortized (us/bond)</th></tr></thead>
+          <tbody id="bench-scale-tbody"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>Workers Comparison &amp; Cache Sensitivity</h2>
+        <table>
+          <thead><tr><th class="num">Workers</th><th class="num">Wall (ms)</th><th class="num">Throughput (b/s)</th><th class="num">Speedup</th></tr></thead>
+          <tbody id="bench-workers-tbody"></tbody>
+        </table>
+        <div id="bench-cache" style="margin-top:12px; font-size:0.84rem;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 7: Invariants -->
+  <section id="tab-invariants" class="panel">
+    <div class="card">
+      <h2>Smoke Suite &amp; Parity Summary</h2>
+      <div id="inv-kpis" class="kpi-grid"></div>
+    </div>
+    <div class="card">
+      <h2>Bundled Sample Portfolio Reference Outputs</h2>
+      <div class="scroll-table">
+        <table>
+          <thead><tr><th>Bond ID</th><th>Status</th><th class="num">Accrued</th><th class="num">Clean</th><th class="num">Dirty</th><th class="num">YTM</th><th class="num">ModDur</th><th class="num">Convexity</th></tr></thead>
+          <tbody id="inv-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- EMBEDDED_SNAPSHOT_PLACEHOLDER -->
+<script>
+(function() {
+  const snapEl = document.getElementById("embedded-snapshot");
+  const SNAPSHOT = snapEl ? JSON.parse(snapEl.textContent) : null;
+  const IS_SNAPSHOT = Boolean(SNAPSHOT);
+
+  if (IS_SNAPSHOT) {
+    const b = document.getElementById("mode-badge");
+    b.textContent = "Offline Snapshot";
+    b.className = "badge warn";
+    const gb = document.getElementById("global-banner");
+    gb.textContent = "Viewing static offline snapshot (out/dashboard.html). Start `make dashboard` for live custom pricing and portfolio uploads.";
+    gb.classList.add("show");
+  }
+
+  document.getElementById("theme-toggle").addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    document.documentElement.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+  });
+
+  document.querySelectorAll("#tab-bar .tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#tab-bar .tab-btn").forEach(x => x.classList.remove("active"));
+      document.querySelectorAll("main .panel").forEach(x => x.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    });
+  });
+
+  function showErr(id, msg) {
+    const el = document.getElementById(id);
+    if (!msg) { el.textContent = ""; el.classList.remove("show"); return; }
+    el.textContent = msg;
+    el.classList.add("show");
+  }
+
+  async function apiGet(url) {
+    const resp = await fetch(url);
+    const data = await resp.json();
+    if (!resp.ok) throw new Error((data.error_type || "Error") + ": " + (data.message || resp.statusText));
+    return data;
+  }
+
+  async function apiPost(url, payload) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error((data.error_type || "Error") + ": " + (data.message || resp.statusText));
+    return data;
+  }
+
+  function renderKpis(containerId, items) {
+    const el = document.getElementById(containerId);
+    el.innerHTML = items.map(([k, v]) => `<div class="kpi"><div class="label">${k}</div><div class="val">${v}</div></div>`).join("");
+  }
+
+  function renderSvgLineChart(svgId, seriesList, opts) {
+    const svg = document.getElementById(svgId);
+    const W = opts.w || 800, H = opts.h || 280, pad = 44;
+    const allX = seriesList.flatMap(s => s.pts.map(p => p[0]));
+    const allY = seriesList.flatMap(s => s.pts.map(p => p[1]));
+    if (!allX.length) { svg.innerHTML = ""; return; }
+    let minX = Math.min(...allX), maxX = Math.max(...allX);
+    let minY = Math.min(...allY), maxY = Math.max(...allY);
+    if (maxX === minX) { minX -= 1; maxX += 1; }
+    if (maxY === minY) { minY -= 1; maxY += 1; }
+    const sx = x => pad + ((x - minX) / (maxX - minX)) * (W - 2 * pad);
+    const sy = y => H - pad - ((y - minY) / (maxY - minY)) * (H - 2 * pad);
+
+    let out = `<line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="#64748b" stroke-width="1"/>`;
+    out += `<line x1="${pad}" y1="${pad}" x2="${pad}" y2="${H-pad}" stroke="#64748b" stroke-width="1"/>`;
+    out += `<text x="${pad}" y="${H-10}" font-size="11" fill="#64748b">${minX.toFixed(2)} ${opts.xLabel || ""}</text>`;
+    out += `<text x="${W-pad}" y="${H-10}" font-size="11" text-anchor="end" fill="#64748b">${maxX.toFixed(2)}</text>`;
+    out += `<text x="8" y="${pad+4}" font-size="11" fill="#64748b">${maxY.toFixed(3)}</text>`;
+    out += `<text x="8" y="${H-pad}" font-size="11" fill="#64748b">${minY.toFixed(3)}</text>`;
+
+    for (const s of seriesList) {
+      if (s.scatter) {
+        for (const [x, y] of s.pts) {
+          out += `<circle cx="${sx(x).toFixed(1)}" cy="${sy(y).toFixed(1)}" r="3" fill="${s.color}" opacity="0.7"/>`;
+        }
+      } else {
+        const d = s.pts.map((p, i) => `${i === 0 ? "M" : "L"}${sx(p[0]).toFixed(1)},${sy(p[1]).toFixed(1)}`).join(" ");
+        out += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2.2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""}/>`;
+      }
+    }
+    if (opts.vLine !== undefined) {
+      const vx = sx(opts.vLine);
+      out += `<line x1="${vx.toFixed(1)}" y1="${pad}" x2="${vx.toFixed(1)}" y2="${H-pad}" stroke="#d97706" stroke-width="2" stroke-dasharray="5,4"/>`;
+      out += `<text x="${vx.toFixed(1)}" y="${pad-6}" font-size="11" text-anchor="middle" fill="#d97706">${opts.vLabel || ""}</text>`;
+    }
+    svg.innerHTML = out;
+  }
+
+  function renderPricerOutput(chartData) {
+    const m = chartData.metrics;
+    renderKpis("pricer-kpis", [
+      ["Clean Price", Number(m.clean_price).toFixed(6)],
+      ["Dirty Price", Number(m.dirty_price).toFixed(6)],
+      ["Accrued", Number(m.accrued_interest).toFixed(6)],
+      ["YTM (%)", (Number(m.ytm) * 100).toFixed(4) + "%"],
+      ["Current Yield", (Number(m.current_yield) * 100).toFixed(4) + "%"],
+      ["Macaulay Dur", Number(m.macaulay_duration).toFixed(4)],
+      ["Modified Dur", Number(m.modified_duration).toFixed(4)],
+      ["Convexity", Number(m.convexity).toFixed(4)],
+      ["DV01", Number(m.dv01).toFixed(6)],
+    ]);
+    document.getElementById("cf-tbody").innerHTML = chartData.cash_flows.map(cf => `
+      <tr>
+        <td>${cf.period_index + 1}</td>
+        <td>${cf.accrual_start}</td>
+        <td>${cf.accrual_end}</td>
+        <td>${cf.payment_date}</td>
+        <td class="num">${Number(cf.outstanding_principal).toFixed(4)}</td>
+        <td class="num">${Number(cf.coupon_amount).toFixed(4)}</td>
+        <td class="num">${Number(cf.principal_amount).toFixed(4)}</td>
+        <td class="num">${Number(cf.total_amount).toFixed(4)}</td>
+      </tr>
+    `).join("");
+  }
+
+  function renderPriceYield(chartData) {
+    const exactPts = chartData.points.map(p => [p.yield_pct, p.dirty_price]);
+    const linPts = chartData.points.map(p => [p.yield_pct, p.duration_approx_dirty]);
+    renderSvgLineChart("py-svg", [
+      { pts: exactPts, color: "#0f5bd8", width: 2.5 },
+      { pts: linPts, color: "#dc2626", width: 1.8, dash: "6,4" },
+    ], { w: 800, h: 280, xLabel: "% yield", vLine: chartData.anchor.ytm_pct, vLabel: `YTM ${chartData.anchor.ytm_pct.toFixed(2)}%` });
+    document.getElementById("py-meta").textContent =
+      `Bond ${chartData.bond_id}: Solid blue = exact dirty price; dashed red = duration tangent (ModDur=${chartData.anchor.modified_duration.toFixed(3)}, Convexity=${chartData.anchor.convexity.toFixed(3)}).`;
+  }
+
+  function renderCurve(curveData) {
+    const nodes = curveData.nodes;
+    const dfPts = nodes.map((n, i) => [i, Number(n.df)]);
+    const zrPts = nodes.slice(1).map((n, i) => [i + 1, Number(n.zero_rate) * 100]);
+    renderSvgLineChart("curve-df-svg", [{ pts: dfPts, color: "#0f766e" }], { w: 480, h: 260, xLabel: "node" });
+    renderSvgLineChart("curve-zr-svg", [{ pts: zrPts, color: "#0f5bd8" }], { w: 480, h: 260, xLabel: "node" });
+    document.getElementById("curve-tbody").innerHTML = nodes.map(n => `
+      <tr><td>${n.date}</td><td class="num">${Number(n.df).toFixed(8)}</td><td class="num">${(Number(n.zero_rate)*100).toFixed(4)}%</td></tr>
+    `).join("");
+  }
+
+  function renderElasticity(elData) {
+    const f = elData.fit, o = elData.optimal;
+    renderKpis("el-kpis", [
+      ["Epsilon", f.epsilon.toFixed(4)],
+      ["Std Error", f.std_error.toFixed(4)],
+      ["R-Squared", f.r_squared.toFixed(4)],
+      ["Fair Value (Cost)", o.fair_value.toFixed(4)],
+      ["Optimal Price P*", o.optimal_price.toFixed(4)],
+      ["Optimal Markup", "+" + o.optimal_markup.toFixed(4)],
+    ]);
+    const obsPts = elData.observations.map(p => [p.price, p.quantity]);
+    const curvePts = elData.curve_points.map(p => [p.price, p.quantity]);
+    renderSvgLineChart("el-svg", [
+      { pts: obsPts, color: "#64748b", scatter: true },
+      { pts: curvePts, color: "#0f5bd8", width: 2.5 },
+    ], { w: 800, h: 280, xLabel: "price", vLine: o.optimal_price, vLabel: `P*=${o.optimal_price.toFixed(2)}` });
+  }
+
+  function renderBenchmarks(b) {
+    if (!b || !b.environment) {
+      document.getElementById("bench-stages").innerHTML = "<p>Run `make bench` or `demo` to generate out/bench.json.</p>";
+      return;
+    }
+    const env = b.environment, st = b.stage_timings, sp = b.speedup_vs_reference;
+    renderKpis("bench-env", [
+      ["BENCH_N", env.bench_n],
+      ["CPU", env.cpu_model],
+      ["Cores", env.cpu_count],
+      ["Python", env.python_version],
+      ["NumPy", env.numpy_version],
+      ["OS", env.os],
+    ]);
+    const stages = [
+      ["Parse & Validate", st.parse_validate],
+      ["Schedule Compile", st.schedule_compile],
+      ["Price Kernel", st.price_from_yield_kernel],
+      ["YTM Solve Kernel", st.ytm_solve_kernel],
+    ];
+    document.getElementById("bench-stages").innerHTML = stages.map(([label, obj]) => {
+      const pct = Math.min(100, Number(obj.pct_of_e2e));
+      return `<div class="bar-row"><div class="bar-label">${label}</div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div><div class="bar-val">${Number(obj.ms).toFixed(2)} ms (${pct.toFixed(1)}%)</div></div>`;
+    }).join("") + `<div style="margin-top:8px;font-size:0.83rem;color:var(--muted);">End-to-end: <strong>${Number(st.end_to_end_ms).toFixed(2)} ms</strong> (${Number(st.end_to_end_throughput_bonds_per_sec).toFixed(1)} bonds/s)</div>`;
+
+    const ref = b.scalar_latency.reference_scalar, b1 = b.scalar_latency.batch_size_1;
+    renderKpis("bench-scalar", [
+      ["Ref p50 / p99", `${Number(ref.p50_ms).toFixed(2)} / ${Number(ref.p99_ms).toFixed(2)} ms`],
+      ["Batch(1) p50 / p99", `${Number(b1.p50_ms).toFixed(2)} / ${Number(b1.p99_ms).toFixed(2)} ms`],
+      ["1k Speedup (e2e)", `${sp.speedup_end_to_end}x`],
+      ["1k Speedup (kernel)", `${sp.speedup_price_solve_stage}x`],
+      ["Max |fast-ref|", sp.max_clean_diff],
+    ]);
+
+    document.getElementById("bench-scale-tbody").innerHTML = b.batch_scaling.map(r => `
+      <tr><td class="num">${r.batch_size}</td><td class="num">${Number(r.p50_ms).toFixed(3)}</td><td class="num">${Number(r.throughput_bonds_per_sec).toFixed(1)}</td><td class="num">${Number(r.amortized_per_bond_us).toFixed(2)}</td></tr>
+    `).join("");
+
+    const wc = b.workers_comparison;
+    document.getElementById("bench-workers-tbody").innerHTML = wc.runs.map(r => `
+      <tr><td class="num">${r.workers}</td><td class="num">${Number(r.ms).toFixed(2)}</td><td class="num">${Number(r.throughput_bonds_per_sec).toFixed(1)}</td><td class="num">${r.speedup_vs_1_worker}x</td></tr>
+    `).join("");
+    const cs = b.cache_sensitivity;
+    document.getElementById("bench-cache").innerHTML =
+      `Workers SHA-256 identical: <span class="badge ${wc.sha256_identical ? "ok" : "err"}">${wc.sha256_identical}</span> &nbsp;|&nbsp; ` +
+      `Cache sensitivity (N=${cs.sample_count}): normal <strong>${Number(cs.normal_bonds_per_sec).toFixed(0)} b/s</strong> vs distinct-dates <strong>${Number(cs.varied_dates_bonds_per_sec).toFixed(0)} b/s</strong> (${cs.cache_speedup_ratio}x).`;
+  }
+
+  function renderInvariants(inv) {
+    if (!inv || !inv.results) return;
+    const smoke = inv.smoke_tests || {};
+    const pc = inv.parity_check || {};
+    renderKpis("inv-kpis", [
+      ["Smoke Suite", smoke.passed ? "PASSED" : "FAILED"],
+      ["Sample Priced", `${inv.success_count}/${inv.total_count}`],
+      ["5k Batch OK", `${inv.batch_summary.success_count}/${inv.batch_summary.portfolio_size}`],
+      ["200-Bond Max Diff", pc.max_clean_diff || "n/a"],
+    ]);
+    document.getElementById("inv-tbody").innerHTML = inv.results.map(r => `
+      <tr>
+        <td>${r.bond_id}</td>
+        <td><span class="badge ${r.status === "ok" ? "ok" : "err"}">${r.status}</span></td>
+        <td class="num">${r.accrued_interest ? Number(r.accrued_interest).toFixed(4) : "-"}</td>
+        <td class="num">${r.clean_price ? Number(r.clean_price).toFixed(4) : "-"}</td>
+        <td class="num">${r.dirty_price ? Number(r.dirty_price).toFixed(4) : "-"}</td>
+        <td class="num">${r.ytm ? (Number(r.ytm)*100).toFixed(4) + "%" : "-"}</td>
+        <td class="num">${r.modified_duration ? Number(r.modified_duration).toFixed(4) : "-"}</td>
+        <td class="num">${r.convexity ? Number(r.convexity).toFixed(4) : "-"}</td>
+      </tr>
+    `).join("");
+  }
+
+  let sampleBonds = [];
+  function populatePresets(bonds) {
+    sampleBonds = bonds;
+    const html = bonds.map(b => `<option value="${b.bond_id}">${b.bond_id} (${b.instrument_type})</option>`).join("");
+    document.getElementById("sample-preset").innerHTML = html;
+    document.getElementById("py-bond-select").innerHTML = html;
+  }
+
+  function fillFormFromRecord(rec) {
+    const form = document.getElementById("pricer-form");
+    for (const [k, v] of Object.entries(rec)) {
+      const el = form.elements.namedItem(k);
+      if (el) el.value = v === null || v === undefined ? "" : String(v);
+    }
+  }
+
+  document.getElementById("load-preset-btn").addEventListener("click", () => {
+    const id = document.getElementById("sample-preset").value;
+    const found = sampleBonds.find(b => b.bond_id === id);
+    if (found) fillFormFromRecord(found);
+  });
+
+  document.getElementById("pricer-form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    showErr("pricer-error", "");
+    if (IS_SNAPSHOT) {
+      showErr("pricer-error", "Static snapshot is read-only. Start `make dashboard` for live pricing.");
+      return;
+    }
+    const fd = new FormData(ev.target);
+    const payload = {};
+    for (const [k, v] of fd.entries()) {
+      if (v !== "") payload[k] = v;
+    }
+    try {
+      await apiPost("/api/price", payload);
+      const chart = await apiPost("/api/yield-curve-chart", payload);
+      renderPricerOutput(chart);
+      renderPriceYield(chart);
+    } catch (err) {
+      showErr("pricer-error", err.message);
+    }
+  });
+
+  document.getElementById("py-refresh-btn").addEventListener("click", async () => {
+    showErr("py-error", "");
+    if (IS_SNAPSHOT) { showErr("py-error", "Snapshot mode shows the initial sample bond chart."); return; }
+    try {
+      const id = document.getElementById("py-bond-select").value;
+      const chart = await apiGet("/api/yield-curve-chart?bond=" + encodeURIComponent(id));
+      renderPriceYield(chart);
+    } catch (err) {
+      showErr("py-error", err.message);
+    }
+  });
+
+  document.getElementById("port-file").addEventListener("change", ev => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    file.text().then(txt => { document.getElementById("port-input").value = txt; });
+  });
+
+  document.getElementById("port-load-sample-btn").addEventListener("click", () => {
+    const sampleWithErr = [...sampleBonds.slice(0, 5), {
+      bond_id: "BAD-MATURITY", instrument_type: "FIXED", face_value: "100", coupon_rate: "0.05",
+      frequency: "SEMI_ANNUAL", day_count: "30/360_US", bdc: "UNADJUSTED",
+      issue_date: "2025-01-15", maturity_date: "2024-01-15", trade_date: "2025-01-15", quote_type: "YIELD", quote_value: "0.05"
+    }];
+    document.getElementById("port-input").value = JSON.stringify({ bonds: sampleWithErr }, null, 2);
+  });
+
+  document.getElementById("port-run-btn").addEventListener("click", async () => {
+    showErr("port-error", "");
+    if (IS_SNAPSHOT) { showErr("port-error", "Portfolio batch upload requires the live dashboard server."); return; }
+    const raw = document.getElementById("port-input").value.trim();
+    if (!raw) { showErr("port-error", "Provide JSON or CSV portfolio input."); return; }
+    try {
+      let body;
+      if (raw.startsWith("{") || raw.startsWith("[")) {
+        const parsed = JSON.parse(raw);
+        body = Array.isArray(parsed) ? { bonds: parsed } : parsed;
+      } else {
+        body = { csv: raw };
+      }
+      const res = await apiPost("/api/portfolio", body);
+      renderKpis("port-kpis", [
+        ["Total", res.summary.total_count],
+        ["Succeeded", res.summary.success_count],
+        ["Errors", res.summary.error_count],
+        ["SHA-256", res.summary.batch_sha256.slice(0, 12) + "..."],
+      ]);
+      document.getElementById("port-ok-tbody").innerHTML = res.results.map(r => `
+        <tr><td>${r.bond_id}</td><td class="num">${Number(r.clean_price).toFixed(4)}</td><td class="num">${Number(r.dirty_price).toFixed(4)}</td><td class="num">${(Number(r.ytm)*100).toFixed(4)}%</td><td class="num">${Number(r.modified_duration).toFixed(4)}</td></tr>
+      `).join("");
+      document.getElementById("port-err-tbody").innerHTML = res.errors.map(e => `
+        <tr><td>${e.bond_id}</td><td><span class="badge err">${e.error_type}</span></td><td>${e.message}</td></tr>
+      `).join("");
+    } catch (err) {
+      showErr("port-error", err.message);
+    }
+  });
+
+  document.getElementById("el-run-btn").addEventListener("click", async () => {
+    showErr("el-error", "");
+    if (IS_SNAPSHOT) { showErr("el-error", "Live elasticity refitting requires the dashboard server."); return; }
+    try {
+      const eps = Number(document.getElementById("el-eps-input").value);
+      const data = await apiPost("/api/elasticity", { use_sample: true, true_epsilon: eps });
+      renderElasticity(data);
+    } catch (err) {
+      showErr("el-error", err.message);
+    }
+  });
+
+  async function init() {
+    if (IS_SNAPSHOT) {
+      populatePresets(SNAPSHOT.sample_bonds || []);
+      renderPricerOutput(SNAPSHOT.chart);
+      renderPriceYield(SNAPSHOT.chart);
+      renderCurve(SNAPSHOT.curve);
+      renderElasticity(SNAPSHOT.elasticity);
+      renderBenchmarks(SNAPSHOT.bench);
+      renderInvariants(SNAPSHOT.invariants);
+      return;
+    }
+    try {
+      const [curve, sb, chart, el] = await Promise.all([
+        apiGet("/api/curve"),
+        apiGet("/api/sample-bonds"),
+        apiGet("/api/yield-curve-chart"),
+        apiPost("/api/elasticity", { use_sample: true, true_epsilon: 15.0 }),
+      ]);
+      populatePresets(sb.bonds || []);
+      renderPricerOutput(chart);
+      renderPriceYield(chart);
+      renderCurve(curve);
+      renderElasticity(el);
+    } catch (err) {
+      showErr("pricer-error", err.message);
+    }
+    try { renderBenchmarks(await apiGet("/api/bench")); } catch (_) {}
+    try { renderInvariants(await apiGet("/api/invariants")); } catch (_) {}
+  }
+  init();
+})();
+</script>
+</body>
+</html>

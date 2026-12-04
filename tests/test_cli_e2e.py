@@ -79,5 +79,10 @@ def test_cli_demo_skip_smoke_writes_results(tmp_path: Path, monkeypatch: pytest.
     assert payload["batch_summary"]["success_count"] == 300
     assert payload["bench_summary"]["bench_n"] == 100
     assert (tmp_path / "bench.json").exists()
+    snap = tmp_path / "dashboard.html"
+    assert snap.exists()
+    snap_text = snap.read_text(encoding="utf-8")
+    assert "http://" not in snap_text
+    assert "https://" not in snap_text
     assert float(payload["parity_check"]["max_clean_diff"]) <= 1e-10
     assert float(payload["elasticity"]["epsilon"]) > 1.0

@@ -20,8 +20,24 @@ def test_benchmark_output_schema_and_stage_timing_bounds(tmp_path: Path) -> None
 
     assert out_file.exists()
     loaded = json.loads(out_file.read_text(encoding="utf-8"))
-    for key in ("environment", "stage_timings", "scalar_latency", "batch_scaling", "speedup_vs_reference"):
+    for key in (
+        "environment",
+        "stage_timings",
+        "scalar_latency",
+        "batch_scaling",
+        "speedup_vs_reference",
+        "workers_comparison",
+        "cache_sensitivity",
+    ):
         assert key in loaded
+
+    wc = loaded["workers_comparison"]
+    assert wc["sha256_identical"] is True
+    assert len(wc["runs"]) >= 1
+
+    cs = loaded["cache_sensitivity"]
+    assert float(cs["normal_bonds_per_sec"]) > 0.0
+    assert float(cs["varied_dates_bonds_per_sec"]) > 0.0
 
     env = loaded["environment"]
     assert env["bench_n"] == 120

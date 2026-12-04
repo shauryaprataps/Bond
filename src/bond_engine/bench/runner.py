@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import platform
 import time
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -30,10 +30,11 @@ from bond_engine.conventions.calendars import (
     target_holidays_for_year,
 )
 from bond_engine.conventions.daycount import _day_count_fraction_cached, add_months
+from bond_engine.conventions.enums import DayCount, Frequency, InstrumentType, QuoteType
 from bond_engine.curves.discount_curve import _curve_df_cached
 from bond_engine.io.generator import generate_sample_curve, generate_synthetic_portfolio
 from bond_engine.io.loader import ParsedBondRequest, parse_bond_request
-from bond_engine.io.serializer import canonical_dumps
+from bond_engine.io.serializer import canonical_dumps, sha256_canonical
 from bond_engine.precision import _fraction_to_decimal_ctx
 from bond_engine.pricing.batch import (
     _eval_pv_and_deriv,
@@ -208,6 +209,140 @@ def _measure_batch_scaling(
     return scaling_rows
 
 
+def _measure_workers_comparison(
+    records: list[dict[str, Any]],
+    curve: Any,
+    *,
+    bench_n: int,
+) -> dict[str, Any]:
+    """Measure workers=1 vs 2 vs 4 (capped at available CPUs) and verify identical SHA-256."""
+    cpu_avail = os.cpu_count() or 1
+    worker_counts = [w for w in (1, 2, 4) if w <= cpu_avail]
+    if not worker_counts:
+        worker_counts = [1]
+
+    rows: list[dict[str, Any]] = []
+    baseline_ms: float | None = None
+    digests: set[str] = set()
+
+    for w in worker_counts:
+        _clear_memo_caches()
+        t0 = time.perf_counter_ns()
+        res = price_batch(records, curve=curve, workers=w)
+        t1 = time.perf_counter_ns()
+        elapsed_ms = (t1 - t0) / 1_000_000.0
+        elapsed_sec = elapsed_ms / 1000.0
+        throughput = bench_n / elapsed_sec if elapsed_sec > 0 else 0.0
+        digest = sha256_canonical([r.to_quantized_dict() for r in res])
+        digests.add(digest)
+
+        if baseline_ms is None:
+            baseline_ms = elapsed_ms
+        speedup = (baseline_ms / elapsed_ms) if elapsed_ms > 0 else 0.0
+        rows.append(
+            {
+                "ms": Decimal(f"{elapsed_ms:.3f}"),
+                "sha256": digest,
+                "speedup_vs_1_worker": Decimal(f"{speedup:.3f}"),
+                "throughput_bonds_per_sec": Decimal(f"{throughput:.2f}"),
+                "workers": w,
+            }
+        )
+
+    return {
+        "bench_n": bench_n,
+        "cpu_count": cpu_avail,
+        "runs": rows,
+        "sha256_identical": len(digests) == 1,
+    }
+
+
+def _generate_distinct_date_portfolio(
+    n: int,
+    *,
+    as_of_date: date,
+) -> list[dict[str, Any]]:
+    """Build `n` valid bonds with strictly distinct issue/maturity dates to defeat date-cache reuse."""
+    day_counts = [
+        DayCount.US_30_360,
+        DayCount.EURO_30E_360,
+        DayCount.ACT_360,
+        DayCount.ACT_365F,
+        DayCount.ACT_ACT_ISDA,
+        DayCount.ACT_ACT_ICMA,
+    ]
+    freqs = [Frequency.ANNUAL, Frequency.SEMI_ANNUAL, Frequency.QUARTERLY]
+    records: list[dict[str, Any]] = []
+    for i in range(n):
+        issue_date = as_of_date - timedelta(days=30 + i)
+        tenor_days = 730 + (i * 3) % 7300
+        maturity_date = as_of_date + timedelta(days=tenor_days)
+        is_zero = (i % 5 == 1)
+        dc = DayCount.ACT_365F if is_zero else day_counts[i % len(day_counts)]
+        freq = Frequency.ZERO if is_zero else freqs[i % len(freqs)]
+        cpn = "0" if is_zero else f"{0.03 + (i % 50) * 0.001:.4f}"
+        qt = QuoteType.CURVE_SPREAD.value if (i % 4 == 0) else QuoteType.YIELD.value
+        qv = f"{0.005 + (i % 20) * 0.001:.5f}" if qt == QuoteType.CURVE_SPREAD.value else f"{0.04 + (i % 30) * 0.001:.5f}"
+        records.append(
+            {
+                "bond_id": f"DIST-{i:06d}",
+                "instrument_type": InstrumentType.ZERO_COUPON.value if is_zero else InstrumentType.FIXED.value,
+                "face_value": "100",
+                "coupon_rate": cpn,
+                "frequency": freq.name,
+                "day_count": dc.value,
+                "bdc": "MODIFIED_FOLLOWING",
+                "issue_date": issue_date.isoformat(),
+                "maturity_date": maturity_date.isoformat(),
+                "eom": False,
+                "settlement_lag": 2,
+                "ex_coupon_days": 0,
+                "calendar": "TARGET" if (i % 2 == 0) else "WEEKEND_ONLY",
+                "trade_date": as_of_date.isoformat(),
+                "quote_type": qt,
+                "quote_value": qv,
+            }
+        )
+    return records
+
+
+def _measure_cache_sensitivity(
+    records: list[dict[str, Any]],
+    curve: Any,
+    *,
+    as_of_date: date,
+) -> dict[str, Any]:
+    """Compare throughput on the standard synthetic slice vs an all-distinct-date portfolio."""
+    sample_n = min(2000, len(records))
+    normal_slice = records[:sample_n]
+    varied_slice = _generate_distinct_date_portfolio(sample_n, as_of_date=as_of_date)
+
+    _clear_memo_caches()
+    tn0 = time.perf_counter_ns()
+    _ = price_batch(normal_slice, curve=curve, workers=1)
+    tn1 = time.perf_counter_ns()
+
+    _clear_memo_caches()
+    tv0 = time.perf_counter_ns()
+    _ = price_batch(varied_slice, curve=curve, workers=1)
+    tv1 = time.perf_counter_ns()
+
+    normal_ms = (tn1 - tn0) / 1_000_000.0
+    varied_ms = (tv1 - tv0) / 1_000_000.0
+    normal_bps = sample_n / (normal_ms / 1000.0) if normal_ms > 0 else 0.0
+    varied_bps = sample_n / (varied_ms / 1000.0) if varied_ms > 0 else 0.0
+    ratio = (normal_bps / varied_bps) if varied_bps > 0 else 0.0
+
+    return {
+        "cache_speedup_ratio": Decimal(f"{ratio:.3f}"),
+        "normal_bonds_per_sec": Decimal(f"{normal_bps:.2f}"),
+        "normal_ms": Decimal(f"{normal_ms:.3f}"),
+        "sample_count": sample_n,
+        "varied_dates_bonds_per_sec": Decimal(f"{varied_bps:.2f}"),
+        "varied_dates_ms": Decimal(f"{varied_ms:.3f}"),
+    }
+
+
 def run_benchmark(
     *,
     bench_n: int | None = None,
@@ -294,8 +429,9 @@ def run_benchmark(
         "ytm_solve_kernel": {"ms": Decimal(f"{ytm_solve_ms:.3f}"), "pct_of_e2e": _share(ytm_solve_ms)},
     }
 
-    # 2. Scalar latency (warm-up + repeated trials on deterministic 20-bond stratified sample)
-    scalar_sample = parsed[: min(20, n)]
+    # 2. Scalar latency (warm-up + repeated trials on deterministic stratified sample)
+    sample_cap = 10 if n_trials <= 5 else 20
+    scalar_sample = parsed[: min(sample_cap, n)]
     ref_scalar_stats, batch1_scalar_stats = _measure_scalar_latencies(
         scalar_sample, curve, trials=n_trials
     )
@@ -396,8 +532,15 @@ def run_benchmark(
         "speedup_price_solve_stage": Decimal(f"{(ref_ps_ms / fast_ps_ms) if fast_ps_ms > 0 else 0.0:.2f}"),
     }
 
+    # 5. Workers comparison (1 vs 2 vs 4, capped at CPU count, SHA-256 parity check)
+    workers_comparison = _measure_workers_comparison(records, curve, bench_n=n)
+
+    # 6. Cache sensitivity (normal synthetic vs all-distinct issue/maturity dates)
+    cache_sensitivity = _measure_cache_sensitivity(records, curve, as_of_date=as_of)
+
     report: dict[str, Any] = {
         "batch_scaling": batch_scaling,
+        "cache_sensitivity": cache_sensitivity,
         "environment": _collect_environment(
             bench_n=n,
             trials=n_trials,
@@ -412,10 +555,11 @@ def run_benchmark(
         },
         "speedup_vs_reference": speedup_section,
         "stage_timings": stage_timings,
+        "workers_comparison": workers_comparison,
     }
 
     if out_path is not None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(canonical_dumps(report, pretty=True), encoding="utf-8")
+        out_path.write_text(canonical_dumps(report, pretty=True), encoding="utf-8", newline="\n")
 
     return report

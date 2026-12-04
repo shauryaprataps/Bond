@@ -173,7 +173,7 @@ class DiscountCurve:
             return cls(as_of_date=as_of_date, nodes=tuple(df_nodes))
 
 
-@lru_cache(maxsize=65536)
+@lru_cache(maxsize=4096)
 def _curve_df_cached(curve: DiscountCurve, target_date: date) -> Decimal:
     return curve._df_uncached(target_date)
 

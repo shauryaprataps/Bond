@@ -14,6 +14,7 @@ from typing import Sequence
 from bond_engine.analytics.metrics import price_and_analyze
 from bond_engine.bench.runner import run_benchmark
 from bond_engine.curves.discount_curve import DiscountCurve, load_curve
+from bond_engine.dashboard.server import build_dashboard_snapshot_html, run_dashboard_server
 from bond_engine.elasticity.demand import (
     fit_demand_elasticity,
     generate_synthetic_rfq_data,
@@ -26,19 +27,12 @@ from bond_engine.io.serializer import canonical_dumps, sha256_canonical
 from bond_engine.pricing.batch import price_batch
 
 
-def run_price_command(
-    bonds_path: Path,
-    curve_path: Path | None,
-    out_path: Path,
-) -> tuple[int, int]:
-    """
-    Price all bonds in `bonds_path` and write canonical JSON to `out_path`.
-    Typed errors are caught per bond and recorded in the output without aborting.
-    Returns `(success_count, error_count)`.
-    """
-    raw_records = load_raw_bond_records(bonds_path)
-    curve: DiscountCurve | None = load_curve(curve_path) if curve_path is not None else None
-
+def price_records_payload(
+    raw_records: Sequence[dict[str, object]],
+    *,
+    curve: DiscountCurve | None = None,
+) -> dict[str, object]:
+    """Price raw bond records via the reference path and return canonical payload dict."""
     outputs: list[dict[str, object]] = []
     ok_count = 0
     err_count = 0
@@ -46,7 +40,7 @@ def run_price_command(
     for idx, raw in enumerate(raw_records):
         bond_id = str(raw.get("bond_id", f"ROW-{idx}"))
         try:
-            req = parse_bond_request(raw)
+            req = parse_bond_request(dict(raw))
             res = price_and_analyze(
                 req.bond,
                 quote_type=req.quote_type,
@@ -70,15 +64,30 @@ def run_price_command(
             )
             err_count += 1
 
-    payload = {
+    return {
         "error_count": err_count,
         "results": outputs,
         "success_count": ok_count,
         "total_count": len(raw_records),
     }
+
+
+def run_price_command(
+    bonds_path: Path,
+    curve_path: Path | None,
+    out_path: Path,
+) -> tuple[int, int]:
+    """
+    Price all bonds in `bonds_path` and write canonical JSON to `out_path`.
+    Typed errors are caught per bond and recorded in the output without aborting.
+    Returns `(success_count, error_count)`.
+    """
+    raw_records = load_raw_bond_records(bonds_path)
+    curve: DiscountCurve | None = load_curve(curve_path) if curve_path is not None else None
+    payload = price_records_payload(raw_records, curve=curve)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(canonical_dumps(payload, pretty=True), encoding="utf-8")
-    return ok_count, err_count
+    out_path.write_text(canonical_dumps(payload, pretty=True), encoding="utf-8", newline="\n")
+    return int(payload["success_count"]), int(payload["error_count"])
 
 
 def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
@@ -192,9 +201,9 @@ def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
         f"fair={anchor_fv:.4f}, P*= {opt.optimal_price:.4f} (+{opt.optimal_markup:.4f})"
     )
 
-    # Small stage-separated benchmark (BENCH_N=2000, trials=10 by default)
+    # Small stage-separated benchmark (BENCH_N=2000, trials=5 by default to stay <60s)
     demo_bench_n = int(os.environ.get("DEMO_BENCH_N", "2000"))
-    demo_bench_trials = int(os.environ.get("DEMO_BENCH_TRIALS", "10"))
+    demo_bench_trials = int(os.environ.get("DEMO_BENCH_TRIALS", "5"))
     bench_out = out_path.parent / "bench.json"
     bench_report = run_benchmark(
         bench_n=demo_bench_n,
@@ -246,25 +255,48 @@ def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
             "tolerance": "1e-10",
         },
         "results": sample_results,
+        "smoke_tests": {
+            "executed": run_smoke,
+            "passed": True,
+            "summary": "skipped" if not run_smoke else "pending",
+        },
         "success_count": sample_ok,
         "total_count": len(sample_raw),
     }
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(canonical_dumps(demo_payload, pretty=True), encoding="utf-8")
-
     if run_smoke:
         proc = subprocess.run(
             [sys.executable, "-m", "pytest", "-m", "smoke", "-q"],
+            capture_output=True,
+            text=True,
             check=False,
         )
+        if proc.stdout:
+            print(proc.stdout.rstrip())
+        if proc.stderr:
+            print(proc.stderr.rstrip())
+        lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+        summary_line = lines[-1] if lines else f"exit={proc.returncode}"
+        demo_payload["smoke_tests"] = {
+            "executed": True,
+            "passed": proc.returncode == 0,
+            "summary": summary_line,
+        }
         if proc.returncode != 0:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(canonical_dumps(demo_payload, pretty=True), encoding="utf-8", newline="\n")
             print(f"[demo] Smoke tests FAILED (exit code {proc.returncode})")
             return proc.returncode
         print("[demo] Smoke tests PASSED")
 
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(canonical_dumps(demo_payload, pretty=True), encoding="utf-8", newline="\n")
+
+    snapshot_path = out_path.parent / "dashboard.html"
+    snapshot_path.write_text(build_dashboard_snapshot_html(out_path.parent), encoding="utf-8", newline="\n")
+
     elapsed = time.perf_counter() - t0
-    print(f"[demo] Completed in {elapsed:.2f}s -> {out_path}")
+    print(f"[demo] Completed in {elapsed:.2f}s -> {out_path}, {snapshot_path}")
     return 0
 
 
@@ -335,6 +367,11 @@ def build_parser() -> argparse.ArgumentParser:
     bench_parser.add_argument("--workers", required=False, type=int, default=1, help="Worker process count (default 1)")
     bench_parser.add_argument("--out", required=False, type=Path, default=Path("out/bench.json"), help="Output JSON file")
 
+    dash_parser = subparsers.add_parser("dashboard", help="Serve interactive stdlib HTTP dashboard")
+    dash_parser.add_argument("--host", required=False, type=str, default="0.0.0.0", help="Bind host")
+    dash_parser.add_argument("--port", required=False, type=int, default=8000, help="Listen port")
+    dash_parser.add_argument("--out-dir", required=False, type=Path, default=Path("out"), help="Output artifacts directory")
+
     return parser
 
 
@@ -354,6 +391,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             workers=args.workers,
             out_path=args.out,
         )
+    if args.command == "dashboard":
+        run_dashboard_server(host=args.host, port=args.port, out_dir=args.out_dir)
+        return 0
     return 1
 
 

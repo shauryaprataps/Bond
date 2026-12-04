@@ -1,27 +1,27 @@
 {
   "batch_summary": {
     "batch_sha256": "6f11abb50c0cd42ce418d10d5b7a011b239b03ced05497db0e226cf711ef48cf",
-    "elapsed_seconds": "3.422581",
+    "elapsed_seconds": "3.618507",
     "error_count": 0,
     "portfolio_size": 5000,
     "success_count": 5000
   },
   "bench_summary": {
     "bench_n": 2000,
-    "end_to_end_ms": "1618.338",
-    "end_to_end_throughput_bonds_per_sec": "1235.84",
-    "schedule_compile_pct": "89.63",
+    "end_to_end_ms": "1584.35",
+    "end_to_end_throughput_bonds_per_sec": "1262.35",
+    "schedule_compile_pct": "90.54",
     "speedup_vs_reference": {
-      "fast_e2e_ms": "290.454",
-      "fast_price_solve_ms": "15.9872",
+      "fast_e2e_ms": "262.597",
+      "fast_price_solve_ms": "15.1496",
       "max_clean_diff": "0.0000000000009663381206337",
       "max_dirty_diff": "0.0000000000005115907697473",
       "max_ytm_diff": "0.0000000000004995309721423",
-      "ref_e2e_ms": "5625.61",
-      "ref_price_solve_ms": "5460.6",
+      "ref_e2e_ms": "5859.314",
+      "ref_price_solve_ms": "5642.512",
       "slice_count": 1000,
-      "speedup_end_to_end": "19.37",
-      "speedup_price_solve_stage": "341.56"
+      "speedup_end_to_end": "22.31",
+      "speedup_price_solve_stage": "372.45"
     }
   },
   "elasticity": {
@@ -347,6 +347,11 @@
       "ytm": "0.077700000000"
     }
   ],
+  "smoke_tests": {
+    "executed": true,
+    "passed": true,
+    "summary": "====================== 18 passed, 32 deselected in 6.52s ======================="
+  },
   "success_count": 20,
   "total_count": 20
 }
