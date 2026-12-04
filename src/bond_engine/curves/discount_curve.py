@@ -8,9 +8,11 @@ from __future__ import annotations
 import bisect
 import csv
 import json
+import math
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, localcontext
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
@@ -73,6 +75,9 @@ class DiscountCurve:
 
     def df(self, target_date: date) -> Decimal:
         """Return interpolated or flat-forward extrapolated discount factor at `target_date`."""
+        return _curve_df_cached(self, target_date)
+
+    def _df_uncached(self, target_date: date) -> Decimal:
         if target_date < self.as_of_date:
             raise CurveError(f"Target date ({target_date}) precedes curve as_of_date ({self.as_of_date})")
         if target_date == self.as_of_date:
@@ -103,6 +108,14 @@ class DiscountCurve:
             ln_lo = CTX.ln(df_lo)
             ln_hi = CTX.ln(df_hi)
             return CTX.exp(ln_lo + w * (ln_hi - ln_lo))
+
+    def df_with_spread_float(self, target_date: date, z_spread: float) -> float:
+        """Fast-path float64 spread-adjusted DF using memoized curve DF."""
+        base_df = float(_curve_df_cached(self, target_date))
+        if z_spread == 0.0 or target_date == self.as_of_date:
+            return base_df
+        t = (target_date - self.as_of_date).days / 365.0
+        return base_df * math.exp(-z_spread * t)
 
     def df_with_spread(self, target_date: date, z_spread: Decimal) -> Decimal:
         """
@@ -158,6 +171,11 @@ class DiscountCurve:
                     t = fraction_to_decimal(day_count_fraction(as_of_date, d, day_count), ctx=CTX)
                     df_nodes.append((d, CTX.exp(-r * t)))
             return cls(as_of_date=as_of_date, nodes=tuple(df_nodes))
+
+
+@lru_cache(maxsize=65536)
+def _curve_df_cached(curve: DiscountCurve, target_date: date) -> Decimal:
+    return curve._df_uncached(target_date)
 
 
 def load_curve(path: str | Path) -> DiscountCurve:

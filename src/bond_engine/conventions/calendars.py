@@ -6,6 +6,7 @@ import csv
 import json
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
@@ -15,6 +16,7 @@ from bond_engine.errors import CalendarError
 _DEFAULT_WEEKENDS = frozenset({5, 6})  # Saturday=5, Sunday=6
 
 
+@lru_cache(maxsize=512)
 def gregorian_easter(year: int) -> date:
     """Return Gregorian Easter Sunday for `year` using Anonymous Gregorian Computus."""
     if year < 1583:
@@ -36,6 +38,7 @@ def gregorian_easter(year: int) -> date:
     return date(year, month, day)
 
 
+@lru_cache(maxsize=512)
 def target_holidays_for_year(year: int) -> frozenset[date]:
     """Return standard TARGET fixed + Easter holidays for a single calendar year."""
     easter = gregorian_easter(year)
@@ -85,6 +88,9 @@ class HolidayCalendar:
 
     def adjust(self, d: date, bdc: BusinessDayConvention) -> date:
         """Adjust `d` according to `bdc` on this calendar."""
+        return _cached_adjust(self, d, bdc)
+
+    def _adjust_uncached(self, d: date, bdc: BusinessDayConvention) -> date:
         if bdc == BusinessDayConvention.UNADJUSTED:
             return d
         if bdc == BusinessDayConvention.FOLLOWING:
@@ -126,6 +132,11 @@ class HolidayCalendar:
             if self.is_business_day(cur):
                 remaining -= 1
         return cur
+
+
+@lru_cache(maxsize=65536)
+def _cached_adjust(cal: HolidayCalendar, d: date, bdc: BusinessDayConvention) -> date:
+    return cal._adjust_uncached(d, bdc)
 
 
 WEEKEND_ONLY_CALENDAR = HolidayCalendar(name="WEEKEND_ONLY")

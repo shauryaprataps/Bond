@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Sequence
 
 from bond_engine.analytics.metrics import price_and_analyze
+from bond_engine.bench.runner import run_benchmark
 from bond_engine.curves.discount_curve import DiscountCurve, load_curve
 from bond_engine.elasticity.demand import (
     fit_demand_elasticity,
@@ -188,7 +189,24 @@ def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
     opt = optimal_dealer_price(fit, anchor_fv)
     print(
         f"[demo] Elasticity fit: eps={fit.epsilon:.4f} (SE={fit.std_error:.4f}, R2={fit.r_squared:.4f}) | "
-        f"fair={anchor_fv:.4f}, P*={opt.optimal_price:.4f} (+{opt.optimal_markup:.4f})"
+        f"fair={anchor_fv:.4f}, P*= {opt.optimal_price:.4f} (+{opt.optimal_markup:.4f})"
+    )
+
+    # Small stage-separated benchmark (BENCH_N=2000, trials=10 by default)
+    demo_bench_n = int(os.environ.get("DEMO_BENCH_N", "2000"))
+    demo_bench_trials = int(os.environ.get("DEMO_BENCH_TRIALS", "10"))
+    bench_out = out_path.parent / "bench.json"
+    bench_report = run_benchmark(
+        bench_n=demo_bench_n,
+        trials=demo_bench_trials,
+        workers=1,
+        out_path=bench_out,
+    )
+    bst = bench_report["stage_timings"]
+    print(
+        f"[demo] Bench (N={demo_bench_n}, trials={demo_bench_trials}): "
+        f"e2e={bst['end_to_end_ms']}ms ({bst['end_to_end_throughput_bonds_per_sec']} bonds/s), "
+        f"compile={bst['schedule_compile']['pct_of_e2e']}% -> {bench_out}"
     )
 
     demo_payload = {
@@ -198,6 +216,13 @@ def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
             "error_count": batch_err,
             "portfolio_size": len(batch_results),
             "success_count": batch_ok,
+        },
+        "bench_summary": {
+            "bench_n": demo_bench_n,
+            "end_to_end_ms": bst["end_to_end_ms"],
+            "end_to_end_throughput_bonds_per_sec": bst["end_to_end_throughput_bonds_per_sec"],
+            "schedule_compile_pct": bst["schedule_compile"]["pct_of_e2e"],
+            "speedup_vs_reference": bench_report["speedup_vs_reference"],
         },
         "elasticity": {
             "anchor_fair_value": Decimal(f"{opt.fair_value:.10f}"),
@@ -243,6 +268,54 @@ def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
     return 0
 
 
+def run_bench_command(
+    *,
+    bench_n: int | None,
+    trials: int | None,
+    workers: int,
+    out_path: Path,
+) -> int:
+    """Run stage-separated benchmark and print summary."""
+    report = run_benchmark(
+        bench_n=bench_n,
+        trials=trials,
+        workers=workers,
+        out_path=out_path,
+    )
+    env = report["environment"]
+    st = report["stage_timings"]
+    sc_ref = report["scalar_latency"]["reference_scalar"]
+    sc_b1 = report["scalar_latency"]["batch_size_1"]
+    sp = report["speedup_vs_reference"]
+    print(
+        f"[bench] Env: Python {env['python_version']}, NumPy {env['numpy_version']}, "
+        f"OS={env['os']}, CPUs={env['cpu_count']} ({env['cpu_model']})"
+    )
+    print(
+        f"[bench] N={env['bench_n']} workers={env['workers']} | "
+        f"parse={st['parse_validate']['ms']}ms ({st['parse_validate']['pct_of_e2e']}%), "
+        f"compile={st['schedule_compile']['ms']}ms ({st['schedule_compile']['pct_of_e2e']}%), "
+        f"price_kernel={st['price_from_yield_kernel']['ms']}ms ({st['price_from_yield_kernel']['pct_of_e2e']}%), "
+        f"solve_kernel={st['ytm_solve_kernel']['ms']}ms ({st['ytm_solve_kernel']['pct_of_e2e']}%), "
+        f"e2e={st['end_to_end_ms']}ms ({st['end_to_end_throughput_bonds_per_sec']} bonds/s)"
+    )
+    print(
+        f"[bench] Scalar latency (ms): ref p50={sc_ref['p50_ms']} p95={sc_ref['p95_ms']} p99={sc_ref['p99_ms']} IQR={sc_ref['iqr_ms']} | "
+        f"batch(1) p50={sc_b1['p50_ms']} p95={sc_b1['p95_ms']} p99={sc_b1['p99_ms']}"
+    )
+    for row in report["batch_scaling"]:
+        print(
+            f"[bench] Scale N={row['batch_size']}: call_p50={row['p50_ms']}ms "
+            f"({row['throughput_bonds_per_sec']} bonds/s, amortized={row['amortized_per_bond_us']} us/bond)"
+        )
+    print(
+        f"[bench] 1k Speedup vs Ref: e2e={sp['speedup_end_to_end']}x, "
+        f"price+solve={sp['speedup_price_solve_stage']}x | max |fast-ref| clean={sp['max_clean_diff']}"
+    )
+    print(f"[bench] Wrote {out_path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bond_engine", description="High-precision deterministic bond pricing engine")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -256,6 +329,12 @@ def build_parser() -> argparse.ArgumentParser:
     demo_parser.add_argument("--out", required=False, type=Path, default=Path("out/results.json"), help="Output JSON file")
     demo_parser.add_argument("--skip-smoke", action="store_true", help="Skip smoke test run")
 
+    bench_parser = subparsers.add_parser("bench", help="Run stage-separated synthetic portfolio benchmark")
+    bench_parser.add_argument("--n", required=False, type=int, default=None, help="Portfolio size (default env BENCH_N or 100000)")
+    bench_parser.add_argument("--trials", required=False, type=int, default=None, help="Trials per latency measurement (default 30)")
+    bench_parser.add_argument("--workers", required=False, type=int, default=1, help="Worker process count (default 1)")
+    bench_parser.add_argument("--out", required=False, type=Path, default=Path("out/bench.json"), help="Output JSON file")
+
     return parser
 
 
@@ -268,6 +347,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "demo":
         return run_demo_command(args.out, run_smoke=not args.skip_smoke)
+    if args.command == "bench":
+        return run_bench_command(
+            bench_n=args.n,
+            trials=args.trials,
+            workers=args.workers,
+            out_path=args.out,
+        )
     return 1
 
 

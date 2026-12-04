@@ -67,6 +67,8 @@ def test_cli_reports_per_bond_typed_errors_without_aborting(tmp_path: Path) -> N
 
 def test_cli_demo_skip_smoke_writes_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEMO_PORTFOLIO_SIZE", "300")
+    monkeypatch.setenv("DEMO_BENCH_N", "100")
+    monkeypatch.setenv("DEMO_BENCH_TRIALS", "3")
     out_file = tmp_path / "demo_results.json"
     assert main(["demo", "--out", str(out_file), "--skip-smoke"]) == 0
     payload = json.loads(out_file.read_text(encoding="utf-8"))
@@ -75,5 +77,7 @@ def test_cli_demo_skip_smoke_writes_results(tmp_path: Path, monkeypatch: pytest.
     assert payload["error_count"] == 0
     assert payload["batch_summary"]["portfolio_size"] == 300
     assert payload["batch_summary"]["success_count"] == 300
+    assert payload["bench_summary"]["bench_n"] == 100
+    assert (tmp_path / "bench.json").exists()
     assert float(payload["parity_check"]["max_clean_diff"]) <= 1e-10
     assert float(payload["elasticity"]["epsilon"]) > 1.0

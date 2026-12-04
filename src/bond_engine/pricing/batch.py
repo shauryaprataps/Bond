@@ -13,20 +13,21 @@ Scope & Determinism Guarantees:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, localcontext
 from typing import Any, Sequence
 
 import numpy as np
 
-from bond_engine.conventions.enums import QuoteType
+from bond_engine.conventions.daycount import day_count_fraction
+from bond_engine.conventions.enums import DayCount, InstrumentType, QuoteType
 from bond_engine.curves.discount_curve import DiscountCurve
 from bond_engine.errors import BondEngineError, BondValidationError, CurveError, SolverConvergenceError
 from bond_engine.io.loader import ParsedBondRequest, parse_bond_request
 from bond_engine.precision import CTX, quantize_analytics, quantize_price, quantize_rate
 from bond_engine.pricing.reference import (
-    _discount_exponents,
     _effective_amount,
     _future_cash_flows,
     effective_compounding_frequency,
@@ -133,6 +134,74 @@ class BatchBondResult:
             }
 
 
+def _discount_exponents_float(
+    bond: BondSpec,
+    future_cfs: list[CashFlow],
+    settlement_date: date,
+    comp_freq: int,
+) -> list[float]:
+    """Compute float64 discount exponents directly from exact Fractions (no Decimal round-trip)."""
+    if bond.instrument_type == InstrumentType.ZERO_COUPON:
+        yf = day_count_fraction(settlement_date, bond.maturity_date, bond.day_count)
+        return [float(yf) * float(comp_freq)]
+
+    f = int(bond.frequency)
+    cf0 = future_cfs[0]
+    if settlement_date >= cf0.accrual_end:
+        w = 0.0
+    else:
+        is_regular_cf0 = (
+            len(cf0.notional_periods) == 1
+            and cf0.accrual_start == cf0.notional_periods[0][0]
+            and cf0.accrual_end == cf0.notional_periods[0][1]
+        )
+        if settlement_date <= cf0.accrual_start:
+            elapsed_frac = 0.0
+        else:
+            elapsed_yf = day_count_fraction(
+                cf0.accrual_start,
+                settlement_date,
+                bond.day_count,
+                frequency=bond.frequency,
+                notional_periods=cf0.notional_periods,
+                eom=bond.eom,
+            )
+            elapsed_frac = float(elapsed_yf / cf0.year_fraction)
+
+        one_minus_acc = 1.0 - elapsed_frac
+        if is_regular_cf0:
+            w = one_minus_acc
+        else:
+            stub_periods_frac = day_count_fraction(
+                cf0.accrual_start,
+                cf0.accrual_end,
+                DayCount.ACT_ACT_ICMA,
+                frequency=bond.frequency,
+                notional_periods=cf0.notional_periods,
+                eom=bond.eom,
+            )
+            w = float(stub_periods_frac) * float(f) * one_minus_acc
+
+    exponents: list[float] = [w]
+    acc = w
+    for cf in future_cfs[1:]:
+        step_frac = day_count_fraction(
+            cf.accrual_start,
+            cf.accrual_end,
+            DayCount.ACT_ACT_ICMA,
+            frequency=bond.frequency,
+            notional_periods=cf.notional_periods,
+            eom=bond.eom,
+        )
+        acc += float(step_frac) * float(f)
+        exponents.append(acc)
+
+    if comp_freq != f:
+        scale = float(comp_freq) / float(f)
+        return [e * scale for e in exponents]
+    return exponents
+
+
 def _current_annual_coupon_float(bond: BondSpec, schedule: tuple[CashFlow, ...], settlement_date: date) -> float:
     for cf in schedule:
         if cf.payment_date > settlement_date:
@@ -191,11 +260,10 @@ def compile_batch(
                 sched = generate_schedule(bond)
                 future_cfs = _future_cash_flows(sched, settle)
                 comp_f = effective_compounding_frequency(bond)
-                exponents = _discount_exponents(bond, future_cfs, settle, comp_f)
+                exps = _discount_exponents_float(bond, future_cfs, settle, comp_f)
                 acc = accrued_interest_at(bond, sched, settle)
 
                 amts = [float(_effective_amount(cf, settle)) for cf in future_cfs]
-                exps = [float(e) for e in exponents]
 
                 q_kind = {
                     QuoteType.YIELD: 0,
@@ -215,11 +283,12 @@ def compile_batch(
                         raise CurveError("CURVE_SPREAD quoting requires a DiscountCurve")
                     if settle < curve.as_of_date:
                         raise CurveError(f"Settlement date ({settle}) precedes curve as_of_date ({curve.as_of_date})")
-                    df_settle = curve.df_with_spread(settle, req.quote_value)
+                    z_f = float(req.quote_value)
+                    df_settle = curve.df_with_spread_float(settle, z_f)
                     pv_curve = 0.0
                     for cf, amt_f in zip(future_cfs, amts):
-                        df_cf = curve.df_with_spread(cf.payment_date, req.quote_value)
-                        pv_curve += amt_f * float(df_cf / df_settle)
+                        df_cf = curve.df_with_spread_float(cf.payment_date, z_f)
+                        pv_curve += amt_f * (df_cf / df_settle)
                     curve_dirty = pv_curve
 
                 max_cf = max(max_cf, len(amts))
@@ -472,16 +541,49 @@ def _solve_ytm_vectorized(
     return y, failed, reasons
 
 
+def _price_batch_worker(args: tuple[int, Sequence[ParsedBondRequest | dict[str, Any]], DiscountCurve | None]) -> list[BatchBondResult]:
+    offset, chunk, curve = args
+    local_res = _price_batch_serial(chunk, curve=curve)
+    return [replace(r, index=offset + r.index) for r in local_res]
+
+
 def price_batch(
     requests: Sequence[ParsedBondRequest | dict[str, Any]],
     *,
     curve: DiscountCurve | None = None,
+    workers: int = 1,
 ) -> list[BatchBondResult]:
     """
     Price and analyze a batch of bonds via the vectorized NumPy fast path.
     Returns `list[BatchBondResult]` strictly ordered by input index.
     Per-bond errors are captured as `status == "error"` items, never raised.
+    When `workers > 1`, shards `requests` into contiguous chunks across worker processes
+    and merges outputs strictly in input order.
     """
+    if workers < 1:
+        raise BondValidationError(f"workers must be >= 1, got {workers}")
+    n = len(requests)
+    if workers == 1 or n < workers * 2:
+        return _price_batch_serial(requests, curve=curve)
+
+    chunk_size = (n + workers - 1) // workers
+    tasks = [
+        (start, requests[start : min(start + chunk_size, n)], curve)
+        for start in range(0, n, chunk_size)
+    ]
+    merged: list[BatchBondResult] = []
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for chunk_res in pool.map(_price_batch_worker, tasks):
+            merged.extend(chunk_res)
+    return merged
+
+
+def _price_batch_serial(
+    requests: Sequence[ParsedBondRequest | dict[str, Any]],
+    *,
+    curve: DiscountCurve | None = None,
+) -> list[BatchBondResult]:
+    """Single-process batch pricing implementation."""
     compiled = compile_batch(requests, curve=curve)
     results: list[BatchBondResult | None] = [None] * compiled.total_count
 

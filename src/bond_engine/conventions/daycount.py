@@ -6,6 +6,7 @@ import calendar
 from datetime import date
 from decimal import Context, Decimal
 from fractions import Fraction
+from functools import lru_cache
 from typing import Sequence
 
 from bond_engine.conventions.enums import DayCount, Frequency
@@ -27,6 +28,7 @@ def _is_last_day_of_feb(d: date) -> bool:
     return d.month == 2 and is_end_of_month(d)
 
 
+@lru_cache(maxsize=131072)
 def add_months(d: date, months: int, eom: bool = False) -> date:
     """
     Shift `d` by `months` (positive or negative).
@@ -181,6 +183,33 @@ def _act_act_icma(
     return total
 
 
+@lru_cache(maxsize=131072)
+def _day_count_fraction_cached(
+    start: date,
+    end: date,
+    convention: DayCount,
+    freq_int: int,
+    ref_start: date | None,
+    ref_end: date | None,
+    notional_periods: tuple[tuple[date, date], ...] | None,
+    eom: bool,
+) -> Fraction:
+    if convention == DayCount.US_30_360:
+        return _thirty_360_us(start, end)
+    if convention == DayCount.EURO_30E_360:
+        return _thirty_e_360(start, end)
+    if convention == DayCount.ACT_360:
+        return Fraction((end - start).days, 360)
+    if convention == DayCount.ACT_365F:
+        return Fraction((end - start).days, 365)
+    if convention == DayCount.ACT_ACT_ISDA:
+        return _act_act_isda(start, end)
+    if convention == DayCount.ACT_ACT_ICMA:
+        return _act_act_icma(start, end, freq_int, ref_start, ref_end, notional_periods, eom)
+
+    raise BondValidationError(f"Unsupported day-count convention: {convention}")
+
+
 def day_count_fraction(
     start: date,
     end: date,
@@ -198,20 +227,17 @@ def day_count_fraction(
     if start == end:
         return Fraction(0)
 
-    if convention == DayCount.US_30_360:
-        return _thirty_360_us(start, end)
-    if convention == DayCount.EURO_30E_360:
-        return _thirty_e_360(start, end)
-    if convention == DayCount.ACT_360:
-        return Fraction((end - start).days, 360)
-    if convention == DayCount.ACT_365F:
-        return Fraction((end - start).days, 365)
-    if convention == DayCount.ACT_ACT_ISDA:
-        return _act_act_isda(start, end)
-    if convention == DayCount.ACT_ACT_ICMA:
-        return _act_act_icma(start, end, frequency, ref_start, ref_end, notional_periods, eom)
-
-    raise BondValidationError(f"Unsupported day-count convention: {convention}")
+    np_tuple = tuple(notional_periods) if notional_periods is not None else None
+    return _day_count_fraction_cached(
+        start,
+        end,
+        convention,
+        int(frequency),
+        ref_start,
+        ref_end,
+        np_tuple,
+        eom,
+    )
 
 
 def decimal_year_fraction(

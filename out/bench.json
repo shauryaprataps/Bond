@@ -1,0 +1,133 @@
+{
+  "batch_scaling": [
+    {
+      "amortized_per_bond_us": "3446",
+      "batch_size": 1,
+      "iqr_ms": "0.823025",
+      "n_trials": 30,
+      "p50_ms": "3.446",
+      "p95_ms": "5.724075",
+      "p99_ms": "6.304679",
+      "throughput_bonds_per_sec": "290.19"
+    },
+    {
+      "amortized_per_bond_us": "496.013",
+      "batch_size": 100,
+      "iqr_ms": "3.569",
+      "n_trials": 30,
+      "p50_ms": "49.6013",
+      "p95_ms": "61.379525",
+      "p99_ms": "63.507855",
+      "throughput_bonds_per_sec": "2016.08"
+    },
+    {
+      "amortized_per_bond_us": "587.8626",
+      "batch_size": 10000,
+      "iqr_ms": "792.8994",
+      "n_trials": 5,
+      "p50_ms": "5878.6256",
+      "p95_ms": "6220.34882",
+      "p99_ms": "6221.098804",
+      "throughput_bonds_per_sec": "1701.08"
+    },
+    {
+      "amortized_per_bond_us": "607.8061",
+      "batch_size": 100000,
+      "iqr_ms": "639.20695",
+      "n_trials": 3,
+      "p50_ms": "60780.6122",
+      "p95_ms": "61612.81034",
+      "p99_ms": "61686.783508",
+      "throughput_bonds_per_sec": "1645.26"
+    }
+  ],
+  "environment": {
+    "bench_n": 100000,
+    "cpu_count": 8,
+    "cpu_model": "13th Gen Intel(R) Core(TM) i3-1315U",
+    "data_assumptions": {
+      "instrument_mix": {
+        "AMORTIZING": 9968,
+        "FIXED": 65056,
+        "STEP_UP": 9972,
+        "ZERO_COUPON": 15004
+      },
+      "max_cash_flows_per_bond": 120,
+      "quote_mix": {
+        "CURVE_SPREAD": 24895,
+        "YIELD": 75105
+      },
+      "tenor_years_choices": [
+        2,
+        3,
+        5,
+        7,
+        10,
+        15,
+        20,
+        30
+      ]
+    },
+    "numpy_version": "2.2.3",
+    "os": "Linux-7.0.14-linuxkit-x86_64-with-glibc2.36",
+    "python_version": "3.12.10",
+    "seed": 42,
+    "thread_env": {
+      "MKL_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1",
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "PYTHONHASHSEED": "0"
+    },
+    "trials": 30,
+    "workers": 1
+  },
+  "scalar_latency": {
+    "batch_size_1": {
+      "iqr_ms": "2.2941",
+      "n_samples": 600,
+      "p50_ms": "0.6605",
+      "p95_ms": "4.38682",
+      "p99_ms": "5.327555"
+    },
+    "reference_scalar": {
+      "iqr_ms": "8.7152",
+      "n_samples": 600,
+      "p50_ms": "1.7577",
+      "p95_ms": "28.32395",
+      "p99_ms": "33.683372"
+    }
+  },
+  "speedup_vs_reference": {
+    "fast_e2e_ms": "396.6",
+    "fast_price_solve_ms": "73.348",
+    "max_clean_diff": "0.0000000000009663381206337",
+    "max_dirty_diff": "0.0000000000005115907697473",
+    "max_ytm_diff": "0.0000000000004995309721423",
+    "ref_e2e_ms": "6270.254",
+    "ref_price_solve_ms": "6066.123",
+    "slice_count": 1000,
+    "speedup_end_to_end": "15.81",
+    "speedup_price_solve_stage": "82.7"
+  },
+  "stage_timings": {
+    "end_to_end_ms": "59131.224",
+    "end_to_end_throughput_bonds_per_sec": "1691.15",
+    "parse_validate": {
+      "ms": "1778.172",
+      "pct_of_e2e": "3.01"
+    },
+    "price_from_yield_kernel": {
+      "ms": "736.791",
+      "pct_of_e2e": "1.25"
+    },
+    "schedule_compile": {
+      "ms": "50822.488",
+      "pct_of_e2e": "85.95"
+    },
+    "ytm_solve_kernel": {
+      "ms": "4473.104",
+      "pct_of_e2e": "7.56"
+    }
+  }
+}
