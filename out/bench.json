@@ -1,43 +1,43 @@
 {
   "batch_scaling": [
     {
-      "amortized_per_bond_us": "3841.5",
+      "amortized_per_bond_us": "3247.2",
       "batch_size": 1,
-      "iqr_ms": "2.3751",
+      "iqr_ms": "0.5908",
       "n_trials": 5,
-      "p50_ms": "3.8415",
-      "p95_ms": "6.36866",
-      "p99_ms": "6.454372",
-      "throughput_bonds_per_sec": "260.31"
+      "p50_ms": "3.2472",
+      "p95_ms": "5.05662",
+      "p99_ms": "5.314684",
+      "throughput_bonds_per_sec": "307.96"
     },
     {
-      "amortized_per_bond_us": "389.41",
+      "amortized_per_bond_us": "397.038",
       "batch_size": 100,
-      "iqr_ms": "0.8122",
+      "iqr_ms": "0.5499",
       "n_trials": 5,
-      "p50_ms": "38.941",
-      "p95_ms": "40.2492",
-      "p99_ms": "40.46568",
-      "throughput_bonds_per_sec": "2567.99"
+      "p50_ms": "39.7038",
+      "p95_ms": "40.24876",
+      "p99_ms": "40.253112",
+      "throughput_bonds_per_sec": "2518.65"
     },
     {
-      "amortized_per_bond_us": "487.044",
+      "amortized_per_bond_us": "487.7485",
       "batch_size": 2000,
-      "iqr_ms": "102.0078",
+      "iqr_ms": "36.1652",
       "n_trials": 5,
-      "p50_ms": "974.088",
-      "p95_ms": "1156.29024",
-      "p99_ms": "1175.646128",
-      "throughput_bonds_per_sec": "2053.2"
+      "p50_ms": "975.497",
+      "p95_ms": "1010.41178",
+      "p99_ms": "1012.042676",
+      "throughput_bonds_per_sec": "2050.24"
     }
   ],
   "cache_sensitivity": {
-    "cache_speedup_ratio": "0.813",
-    "normal_bonds_per_sec": "1093.4",
-    "normal_ms": "1829.158",
+    "cache_speedup_ratio": "0.867",
+    "normal_bonds_per_sec": "1172.71",
+    "normal_ms": "1705.445",
     "sample_count": 2000,
-    "varied_dates_bonds_per_sec": "1345.15",
-    "varied_dates_ms": "1486.823"
+    "varied_dates_bonds_per_sec": "1352.45",
+    "varied_dates_ms": "1478.799"
   },
   "environment": {
     "bench_n": 2000,
@@ -82,50 +82,50 @@
   },
   "scalar_latency": {
     "batch_size_1": {
-      "iqr_ms": "2.0412",
+      "iqr_ms": "2.037475",
       "n_samples": 50,
-      "p50_ms": "1.5992",
-      "p95_ms": "4.70339",
-      "p99_ms": "4.91517"
+      "p50_ms": "1.667",
+      "p95_ms": "3.51887",
+      "p99_ms": "4.657359"
     },
     "reference_scalar": {
-      "iqr_ms": "18.714825",
+      "iqr_ms": "19.3615",
       "n_samples": 50,
-      "p50_ms": "6.516",
-      "p95_ms": "27.430985",
-      "p99_ms": "28.787741"
+      "p50_ms": "6.7025",
+      "p95_ms": "30.067",
+      "p99_ms": "30.501278"
     }
   },
   "speedup_vs_reference": {
-    "fast_e2e_ms": "262.597",
-    "fast_price_solve_ms": "15.1496",
+    "fast_e2e_ms": "290.918",
+    "fast_price_solve_ms": "16.9206",
     "max_clean_diff": "0.0000000000009663381206337",
     "max_dirty_diff": "0.0000000000005115907697473",
     "max_ytm_diff": "0.0000000000004995309721423",
-    "ref_e2e_ms": "5859.314",
-    "ref_price_solve_ms": "5642.512",
+    "ref_e2e_ms": "5905.213",
+    "ref_price_solve_ms": "5740.914",
     "slice_count": 1000,
-    "speedup_end_to_end": "22.31",
-    "speedup_price_solve_stage": "372.45"
+    "speedup_end_to_end": "20.3",
+    "speedup_price_solve_stage": "339.29"
   },
   "stage_timings": {
-    "end_to_end_ms": "1584.35",
-    "end_to_end_throughput_bonds_per_sec": "1262.35",
+    "end_to_end_ms": "1654.474",
+    "end_to_end_throughput_bonds_per_sec": "1208.84",
     "parse_validate": {
-      "ms": "27.157",
-      "pct_of_e2e": "1.71"
+      "ms": "32.168",
+      "pct_of_e2e": "1.94"
     },
     "price_from_yield_kernel": {
-      "ms": "5.538",
-      "pct_of_e2e": "0.35"
+      "ms": "5.577",
+      "pct_of_e2e": "0.34"
     },
     "schedule_compile": {
-      "ms": "1434.418",
-      "pct_of_e2e": "90.54"
+      "ms": "1510.988",
+      "pct_of_e2e": "91.33"
     },
     "ytm_solve_kernel": {
-      "ms": "41.912",
-      "pct_of_e2e": "2.65"
+      "ms": "42.47",
+      "pct_of_e2e": "2.57"
     }
   },
   "workers_comparison": {
@@ -133,24 +133,24 @@
     "cpu_count": 8,
     "runs": [
       {
-        "ms": "1618.144",
+        "ms": "1762.538",
         "sha256": "08b083c8d6a5988e05271e850e90c97bbe8f08fe5e39aacf0bb624f1064419bf",
         "speedup_vs_1_worker": "1",
-        "throughput_bonds_per_sec": "1235.98",
+        "throughput_bonds_per_sec": "1134.73",
         "workers": 1
       },
       {
-        "ms": "1321.203",
+        "ms": "1328.088",
         "sha256": "08b083c8d6a5988e05271e850e90c97bbe8f08fe5e39aacf0bb624f1064419bf",
-        "speedup_vs_1_worker": "1.225",
-        "throughput_bonds_per_sec": "1513.77",
+        "speedup_vs_1_worker": "1.327",
+        "throughput_bonds_per_sec": "1505.92",
         "workers": 2
       },
       {
-        "ms": "884.026",
+        "ms": "928.629",
         "sha256": "08b083c8d6a5988e05271e850e90c97bbe8f08fe5e39aacf0bb624f1064419bf",
-        "speedup_vs_1_worker": "1.83",
-        "throughput_bonds_per_sec": "2262.38",
+        "speedup_vs_1_worker": "1.898",
+        "throughput_bonds_per_sec": "2153.71",
         "workers": 4
       }
     ],

@@ -23,7 +23,7 @@ from bond_engine.elasticity.demand import (
 from bond_engine.errors import BondEngineError
 from bond_engine.io.generator import generate_synthetic_portfolio
 from bond_engine.io.loader import load_raw_bond_records, parse_bond_request
-from bond_engine.io.serializer import canonical_dumps, sha256_canonical
+from bond_engine.io.serializer import canonical_dumps, resolve_writable_out_dir, sha256_canonical
 from bond_engine.pricing.batch import price_batch
 
 
@@ -85,8 +85,9 @@ def run_price_command(
     raw_records = load_raw_bond_records(bonds_path)
     curve: DiscountCurve | None = load_curve(curve_path) if curve_path is not None else None
     payload = price_records_payload(raw_records, curve=curve)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(canonical_dumps(payload, pretty=True), encoding="utf-8", newline="\n")
+    actual_dir = resolve_writable_out_dir(out_path.parent)
+    actual_out = actual_dir / out_path.name
+    actual_out.write_text(canonical_dumps(payload, pretty=True), encoding="utf-8", newline="\n")
     return int(payload["success_count"]), int(payload["error_count"])
 
 
@@ -202,9 +203,11 @@ def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
     )
 
     # Small stage-separated benchmark (BENCH_N=2000, trials=5 by default to stay <60s)
+    actual_out_dir = resolve_writable_out_dir(out_path.parent)
+    actual_results_path = actual_out_dir / out_path.name
     demo_bench_n = int(os.environ.get("DEMO_BENCH_N", "2000"))
     demo_bench_trials = int(os.environ.get("DEMO_BENCH_TRIALS", "5"))
-    bench_out = out_path.parent / "bench.json"
+    bench_out = actual_out_dir / "bench.json"
     bench_report = run_benchmark(
         bench_n=demo_bench_n,
         trials=demo_bench_trials,
@@ -283,20 +286,19 @@ def run_demo_command(out_path: Path, *, run_smoke: bool = True) -> int:
             "summary": summary_line,
         }
         if proc.returncode != 0:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text(canonical_dumps(demo_payload, pretty=True), encoding="utf-8", newline="\n")
-            print(f"[demo] Smoke tests FAILED (exit code {proc.returncode})")
+            actual_results_path.write_text(canonical_dumps(demo_payload, pretty=True), encoding="utf-8", newline="\n")
+            print(f"[demo] Smoke tests FAILED (exit code {proc.returncode}); partial results -> {actual_results_path}")
             return proc.returncode
         print("[demo] Smoke tests PASSED")
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(canonical_dumps(demo_payload, pretty=True), encoding="utf-8", newline="\n")
+    actual_results_path.write_text(canonical_dumps(demo_payload, pretty=True), encoding="utf-8", newline="\n")
 
-    snapshot_path = out_path.parent / "dashboard.html"
-    snapshot_path.write_text(build_dashboard_snapshot_html(out_path.parent), encoding="utf-8", newline="\n")
+    snapshot_path = actual_out_dir / "dashboard.html"
+    snapshot_path.write_text(build_dashboard_snapshot_html(actual_out_dir), encoding="utf-8", newline="\n")
 
     elapsed = time.perf_counter() - t0
-    print(f"[demo] Completed in {elapsed:.2f}s -> {out_path}, {snapshot_path}")
+    print(f"[demo] Outputs written: results={actual_results_path}, bench={bench_out}, dashboard={snapshot_path}")
+    print(f"[demo] Completed in {elapsed:.2f}s")
     return 0
 
 
@@ -314,6 +316,7 @@ def run_bench_command(
         workers=workers,
         out_path=out_path,
     )
+    written_path = report.pop("_written_path", str(out_path))
     env = report["environment"]
     st = report["stage_timings"]
     sc_ref = report["scalar_latency"]["reference_scalar"]
@@ -344,7 +347,7 @@ def run_bench_command(
         f"[bench] 1k Speedup vs Ref: e2e={sp['speedup_end_to_end']}x, "
         f"price+solve={sp['speedup_price_solve_stage']}x | max |fast-ref| clean={sp['max_clean_diff']}"
     )
-    print(f"[bench] Wrote {out_path}")
+    print(f"[bench] Wrote {written_path}")
     return 0
 
 

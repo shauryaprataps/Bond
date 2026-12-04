@@ -21,7 +21,8 @@ COPY tests/ ./tests/
 
 RUN useradd --create-home --shell /bin/bash appuser \
     && mkdir -p /app/out \
-    && chown -R appuser:appuser /app
+    && chown -R appuser:appuser /app \
+    && chmod 755 /app/out
 
 USER appuser
 

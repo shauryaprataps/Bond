@@ -6,7 +6,7 @@ from bond_engine.io.loader import (
     load_raw_bond_records,
     parse_bond_request,
 )
-from bond_engine.io.serializer import canonical_dumps, sha256_canonical
+from bond_engine.io.serializer import canonical_dumps, resolve_writable_out_dir, sha256_canonical
 
 __all__ = [
     "ParsedBondRequest",
@@ -15,5 +15,6 @@ __all__ = [
     "generate_synthetic_portfolio",
     "load_raw_bond_records",
     "parse_bond_request",
+    "resolve_writable_out_dir",
     "sha256_canonical",
 ]

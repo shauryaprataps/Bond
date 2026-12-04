@@ -34,7 +34,7 @@ from bond_engine.conventions.enums import DayCount, Frequency, InstrumentType, Q
 from bond_engine.curves.discount_curve import _curve_df_cached
 from bond_engine.io.generator import generate_sample_curve, generate_synthetic_portfolio
 from bond_engine.io.loader import ParsedBondRequest, parse_bond_request
-from bond_engine.io.serializer import canonical_dumps, sha256_canonical
+from bond_engine.io.serializer import canonical_dumps, resolve_writable_out_dir, sha256_canonical
 from bond_engine.precision import _fraction_to_decimal_ctx
 from bond_engine.pricing.batch import (
     _eval_pv_and_deriv,
@@ -559,7 +559,9 @@ def run_benchmark(
     }
 
     if out_path is not None:
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(canonical_dumps(report, pretty=True), encoding="utf-8", newline="\n")
+        actual_dir = resolve_writable_out_dir(out_path.parent)
+        actual_out = actual_dir / out_path.name
+        actual_out.write_text(canonical_dumps(report, pretty=True), encoding="utf-8", newline="\n")
+        report["_written_path"] = str(actual_out)
 
     return report

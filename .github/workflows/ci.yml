@@ -13,7 +13,7 @@ jobs:
 
       - name: Run make run and enforce 150s wall-time budget
         run: |
-          mkdir -p out
+          mkdir -p out && chmod 777 out
           start_ts=$(date +%s)
           make run
           end_ts=$(date +%s)
@@ -23,6 +23,9 @@ jobs:
             echo "ERROR: make run exceeded 150s budget (${elapsed}s)"
             exit 1
           fi
+
+      - name: Verify container works without volume mount
+        run: docker run --rm bond-engine
 
       - name: Run full test suite inside container
         run: make test
